@@ -1,0 +1,10 @@
+{
+  "name": "circlefi-fx",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc", "demo": "tsc && node dist/demo.js" },
+  "dependencies": { "@stellar/stellar-sdk": "^14.0.0" },
+  "devDependencies": { "typescript": "^5.6.0", "@types/node": "^22.0.0" }
+}
