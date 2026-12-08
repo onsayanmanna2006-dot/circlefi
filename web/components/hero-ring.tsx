@@ -87,6 +87,8 @@ export function HeroRing() {
       <RingStage
         seats={seats}
         orbTo={f.paying ? f.round : null}
+        base={18}
+        tilt={9}
         label="Illustration: six members each pay 100 USDC a round; the pot goes to one member per round, and a member who skips is covered by their collateral."
         center={
           <>

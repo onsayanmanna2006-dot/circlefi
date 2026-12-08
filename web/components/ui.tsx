@@ -8,13 +8,14 @@ type Variant = "primary" | "secondary" | "ghost";
 
 const btn: Record<Variant, string> = {
   primary:
-    "bg-gold text-ink shadow-[0_8px_24px_-10px_rgb(233_180_76/0.65)] hover:bg-gold-2 active:translate-y-px disabled:bg-ink-3 disabled:text-paper-3 disabled:shadow-none",
-  secondary: "border border-line-2 text-paper hover:border-paper-3 hover:bg-ink-2 disabled:text-paper-3",
+    "bg-[linear-gradient(180deg,var(--color-gold-2),var(--color-gold)_55%)] text-ink shadow-[inset_0_1px_0_rgb(255_250_235/0.55),inset_0_-2px_0_rgb(138_100_32/0.35),0_10px_24px_-10px_rgb(233_180_76/0.6),0_2px_4px_-1px_rgb(0_0_0/0.5)] hover:-translate-y-px hover:shadow-[inset_0_1px_0_rgb(255_250_235/0.6),inset_0_-2px_0_rgb(138_100_32/0.35),0_16px_32px_-12px_rgb(233_180_76/0.7),0_3px_6px_-2px_rgb(0_0_0/0.5)] active:translate-y-px active:shadow-[inset_0_2px_4px_rgb(138_100_32/0.4),0_4px_10px_-6px_rgb(233_180_76/0.5)] disabled:translate-y-0 disabled:bg-none disabled:bg-ink-3 disabled:text-paper-3 disabled:shadow-none",
+  secondary:
+    "border border-line-2 bg-ink-2/40 text-paper shadow-[inset_0_1px_0_rgb(255_240_210/0.05)] hover:-translate-y-px hover:border-paper-3 hover:bg-ink-2 active:translate-y-px disabled:translate-y-0 disabled:text-paper-3",
   ghost: "text-paper-2 hover:text-paper hover:bg-ink-2 disabled:text-paper-3",
 };
 
 export const buttonClass = (variant: Variant = "primary", size: "md" | "lg" = "md") =>
-  `inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[background,color,border,transform] duration-200 disabled:cursor-not-allowed ${
+  `inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[background,color,border,transform,box-shadow] duration-200 ease-[var(--ease-out-expo)] disabled:cursor-not-allowed ${
     size === "lg" ? "h-13 px-7 text-[15px]" : "h-10 px-5 text-sm"
   } ${btn[variant]}`;
 
@@ -31,7 +32,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; size?: "sm" | "md";
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full border border-line bg-ink-2 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-full border border-line bg-ink-3/80 p-1 shadow-[inset_0_1px_3px_rgb(0_0_0/0.5)] [scrollbar-width:none]">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -41,8 +42,8 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-4 text-sm"} ${
-              on ? "bg-paper text-ink" : "text-paper-2 hover:text-paper"
+            className={`shrink-0 whitespace-nowrap rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-4 text-sm"} ${
+              on ? "bg-paper text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.7),0_2px_6px_-1px_rgb(0_0_0/0.6)]" : "text-paper-2 hover:text-paper"
             }`}
           >
             {o.label}

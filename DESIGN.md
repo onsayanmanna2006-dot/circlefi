@@ -32,15 +32,20 @@ Rules: gold means money or "your next move", nothing else. State is never colour
 - Radii: pills (`rounded-full`) for buttons, chips and segmented controls; 24–28px for panels.
 - Film grain over the whole page (`body::after`, SVG turbulence at 7% overlay).
 - Glass only on the pot disc in the centre of the ring.
-- Shadows only under the primary gold button (soft, offset, gold-tinted) and the wallet menu.
+- Depth comes from light, not glow. Panels are lit from above: `surface` (cards, secondary panels) and `surface-hi` (the action panel, create form, /me summary, dialogs) in `globals.css` stack a faint warm top gradient, a hairline border, an inset top highlight and one of three warm-black shadow tokens (`--shadow-1/2/3`). Inputs and segmented tracks are recessed (inset shadow); the selected segment and buttons are raised.
+- Buttons: the primary is a gold gradient with an inset highlight and gold-tinted shadow; it lifts 1px on hover and presses down on active. The secondary does the same at lower contrast.
+- Step numbers on the landing page are struck gold coins, the pot's own material.
+- `Ambient` (`components/depth.tsx`) puts two slow pools of light behind every page: warm from the top right, a faint cool from the bottom left. No neon, no coloured glows on text.
 
 ## Signature: the ring (`web/components/ring.tsx`)
 
 `RingStage` draws seats around a table: verdigris dashes stream from paid seats into the pot, coral from covered seats, gold from the pot to the receiver (haloed, "receives the pot"). The pot is a gold coin resting on the rim facing the receiver and travelling to them on payout. Reused by the landing hero (`hero-ring.tsx`, scripted loop), the dashboard (`CircleRing`), the create preview and, as `MiniRing`, the circle cards.
 
+The table is a real 3D stage: contact shadow, lacquered table, flows, seats, glass pot and coin sit on separate `translateZ` layers inside a `preserve-3d` container. `base` sets the resting tilt (hero 18°, dashboard 10°, create 14°), `tilt` how far it turns toward the pointer (hero 9°, dashboard 5°, off in the create preview), `depth` the layer spacing. Pointer tilt only runs on fine pointers without reduced motion. The dashboard loading state is the same table: empty seats lighting up in turn. The closing landing section repeats it as a flat orbit seen edge-on, with the coin travelling round.
+
 ## Motion
 
-One authored moment per page: the hero loop, the dashboard flows and count-up. Expo-out easing (`cubic-bezier(0.16,1,0.3,1)`), content visible by default, `MotionConfig reducedMotion="user"` plus CSS fallbacks stop the loops and flows.
+One authored moment per page: the hero loop, the dashboard flows and count-up. Supporting motion: after a client-side navigation the page rises in (CSS `.page-enter`, via `web/app/template.tsx`); the first, server-rendered paint is never hidden, and the landing hero rises in with CSS so it needs no JavaScript. Every entrance, loop and pointer effect is off under `prefers-reduced-motion`; cards on Explore and the landing culture cards tilt toward the pointer with a soft light sweep (`Tilt`, max 5°, inert on touch and with reduced motion); countdown digits roll; confirmed transaction steps draw their check; a failed transaction box shakes once. Expo-out easing (`cubic-bezier(0.16,1,0.3,1)`), content visible by default, `MotionConfig reducedMotion="user"` plus CSS fallbacks stop the loops and flows.
 
 ## Browser surfaces
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "framer-motion";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CircleRing, Countdown, PotProgress, ShareButton, StatusChip, TxLink, TxProgress, terms } from "@/components/circle-parts";
@@ -52,7 +53,8 @@ export default function CirclePage() {
       </header>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:gap-10">
-        <section aria-label="Members" className="rounded-[28px] border border-line bg-ink-2/60 px-2 py-6 sm:px-8 sm:py-10">
+        <section aria-label="Members" className="surface relative rounded-[28px] px-2 py-6 sm:px-8 sm:py-10">
+          <div aria-hidden className="pointer-events-none absolute inset-0 rounded-[28px]" style={{ background: "radial-gradient(60% 50% at 50% 42%, rgb(233 180 76 / 0.07), transparent)" }} />
           <CircleRing c={c} me={me} />
           {c.status === "Active" && <Legend />}
         </section>
@@ -156,7 +158,7 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
   const busy = tx.pending;
 
   return (
-    <div className="rounded-[28px] border border-line bg-ink-2 p-6 sm:p-7">
+    <div className="surface-hi rounded-[28px] p-6 sm:p-7">
       {c.status === "Active" && (
         <>
           <p className="text-sm text-paper-2">Round {c.round + 1} {deadlinePassed(c, now) ? "deadline" : "closes in"}</p>
@@ -187,9 +189,14 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
 
       <div className="mt-7 border-t border-line pt-6">
         {tx.status === "confirmed" ? (
-          <div className="flex items-center gap-2 text-verdigris">
+          <motion.div
+            className="flex items-center gap-2 text-verdigris"
+            initial={{ opacity: 0, scale: 0.94, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          >
             <Check /> <span className="font-medium">Done. The circle is updated.</span>
-          </div>
+          </motion.div>
         ) : (
           <Button
             size="lg"
@@ -226,7 +233,7 @@ function YourPosition({ c, me }: { c: Circle; me: string | null }) {
           ? `Your turn: round ${seat + 1}, ${relativeDate(c.deadline + (seat - c.round) * c.period)}`
           : `Your turn: round ${seat + 1}`;
   return (
-    <div className="flex items-start gap-4 rounded-[28px] border border-line p-6">
+    <div className="surface flex items-start gap-4 rounded-[28px] p-6">
       <Shield className="mt-0.5 shrink-0 text-gold" width={22} height={22} />
       <div className="text-sm">
         <p className="font-medium text-paper">{turn}</p>
@@ -339,9 +346,41 @@ function DashboardSkeleton() {
       <Skeleton className="h-14 w-64" />
       <Skeleton className="mt-4 h-5 w-96 max-w-full" />
       <div className="mt-8 grid gap-8 lg:grid-cols-[1.25fr_1fr]">
-        <Skeleton className="aspect-square w-full rounded-[28px]" />
+        <div className="surface flex aspect-square w-full items-center justify-center rounded-[28px]">
+          <RingLoader />
+        </div>
         <Skeleton className="h-96 rounded-[28px]" />
       </div>
+    </div>
+  );
+}
+
+/** Loading state: empty seats lighting up in turn around the table. */
+function RingLoader() {
+  return (
+    <div role="status" className="flex w-1/2 justify-center">
+    <span className="sr-only">Loading circle</span>
+    <svg viewBox="0 0 200 200" className="w-full" aria-hidden>
+      <circle cx="100" cy="100" r="70" fill="none" stroke="var(--color-line-2)" strokeDasharray="1 6" strokeLinecap="round" />
+      {Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        return (
+          <circle
+            key={i}
+            className="seat-pulse"
+            cx={100 + 70 * Math.cos(a)}
+            cy={100 + 70 * Math.sin(a)}
+            r="11"
+            fill="var(--color-ink-3)"
+            stroke="var(--color-gold)"
+            strokeWidth="1.5"
+            strokeOpacity="0.5"
+            style={{ animationDelay: `${i * 0.3}s` }}
+          />
+        );
+      })}
+      <circle cx="100" cy="100" r="14" fill="var(--color-gold)" opacity=".5" />
+    </svg>
     </div>
   );
 }

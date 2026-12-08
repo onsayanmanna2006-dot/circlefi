@@ -46,6 +46,9 @@ export function CircleRing({ c, me }: { c: Circle; me: string | null }) {
     <RingStage
       seats={seats}
       label={summary}
+      base={10}
+      tilt={5}
+      depth={0.8}
       center={
         c.status === "Open" ? (
           <>
@@ -89,14 +92,57 @@ export function Countdown({ deadline, now }: { deadline: number; now: number }) 
     { v: pad(seconds), u: "sec" },
   ];
   return (
-    <p className="flex items-end gap-3 sm:gap-4" aria-live="off">
+    <p className="flex items-end gap-1.5 min-[360px]:gap-2 sm:gap-3" aria-live="off">
       {parts.map((p) => (
-        <span key={p.u} className="flex flex-col">
-          <span className="display tnum text-[44px] leading-none sm:text-[56px]">{p.v}</span>
-          <span className="mt-1.5 text-xs text-paper-3">{p.u}</span>
+        <span key={p.u} className="flex flex-col items-start">
+          <span className="display tnum flex rounded-xl border border-line bg-ink-3/70 px-1.5 py-1.5 text-[clamp(30px,9.5vw,40px)] leading-none shadow-[var(--shadow-1)] min-[360px]:px-2 sm:text-[52px]">
+            {p.v.split("").map((d, i) => (
+              <RollingDigit key={i} d={d} />
+            ))}
+          </span>
+          <span className="mt-1.5 pl-1 text-xs text-paper-3">{p.u}</span>
         </span>
       ))}
     </p>
+  );
+}
+
+/** A tick that draws itself when a step completes. */
+function DrawnCheck() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+      <motion.path
+        d="m5 12.5 4.5 4.5L19 7.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={{ pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      />
+    </svg>
+  );
+}
+
+/** One digit that rolls up when it changes, like a mechanical counter. */
+function RollingDigit({ d }: { d: string }) {
+  return (
+    <span className="relative inline-block overflow-hidden" style={{ width: "0.52em", height: "1em" }}>
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span
+          key={d}
+          className="absolute inset-0 text-center"
+          initial={{ y: "-70%", opacity: 0 }}
+          animate={{ y: "0%", opacity: 1 }}
+          exit={{ y: "70%", opacity: 0 }}
+          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {d}
+        </motion.span>
+      </AnimatePresence>
+    </span>
   );
 }
 
@@ -119,10 +165,13 @@ export function PotProgress({ c, me }: { c: Circle; me: string | null }) {
             <motion.span
               key={m}
               title={`${displayName(m, me)}: ${paid ? "paid" : "not paid yet"}`}
-              className="h-2.5 flex-1 rounded-full"
+              className="h-2.5 flex-1 rounded-full shadow-[inset_0_1px_2px_rgb(0_0_0/0.6)]"
               initial={false}
-              animate={{ backgroundColor: paid ? "var(--color-verdigris)" : "var(--color-ink-3)" }}
-              transition={{ duration: 0.5 }}
+              animate={{
+                backgroundColor: paid ? "var(--color-verdigris)" : "var(--color-ink-3)",
+                boxShadow: paid ? "0 0 12px -2px rgb(111 183 200 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.25)" : "inset 0 1px 2px rgb(0 0 0 / 0.6)",
+              }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             />
           );
         })}
@@ -168,7 +217,13 @@ export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus;
             )}
           </div>
         ) : status === "failed" ? (
-          <div role="alert" className="mt-4 rounded-2xl border border-coral/30 bg-coral/[0.06] p-4 text-sm">
+          <motion.div
+            role="alert"
+            className="mt-4 rounded-2xl border border-coral/30 bg-coral/[0.06] p-4 text-sm"
+            initial={{ x: 0 }}
+            animate={{ x: [0, -7, 6, -4, 2, 0] }}
+            transition={{ duration: 0.45 }}
+          >
             <p className="font-medium text-coral">Transaction failed</p>
             <p className="mt-1 text-paper-2">{error}</p>
             {onRetry && (
@@ -176,7 +231,7 @@ export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus;
                 Try again
               </button>
             )}
-          </div>
+          </motion.div>
         ) : (
           <ol className="mt-4 space-y-2.5 text-sm">
             {steps.map((s, i) => {
@@ -185,7 +240,7 @@ export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus;
               return (
                 <li key={s.key} className={`flex items-center gap-3 ${done ? "text-paper" : current ? "text-paper" : "text-paper-3"}`}>
                   <span className={`flex h-5 w-5 items-center justify-center rounded-full ${done ? "bg-verdigris text-ink" : "border border-line-2"}`}>
-                    {done ? <Check width={12} height={12} strokeWidth={2.4} /> : current ? <Spinner width={12} height={12} className="text-gold" /> : null}
+                    {done ? <DrawnCheck /> : current ? <Spinner width={12} height={12} className="text-gold" /> : null}
                   </span>
                   {s.label}
                   {s.key === "confirmed" && status === "confirmed" && hash && <TxLink hash={hash} className="ml-auto" />}

@@ -1,16 +1,11 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
+import { Tilt } from "@/components/depth";
 import { HeroRing } from "@/components/hero-ring";
 import { ArrowRight } from "@/components/icons";
 import { LinkButton } from "@/components/ui";
 import { fallbackQuote, formatLocal, quote, type Currency } from "@/lib/fx";
-
-const rise = {
-  hidden: { opacity: 0, y: 18 },
-  show: (i: number) => ({ opacity: 1, y: 0, transition: { duration: 0.9, delay: 0.08 * i, ease: [0.16, 1, 0.3, 1] as const } }),
-};
 
 export default function Landing() {
   return (
@@ -34,37 +29,34 @@ function Hero() {
       />
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-20 pt-12 sm:px-8 lg:grid-cols-[1.1fr_1fr] lg:gap-4 lg:pb-28 lg:pt-20">
         <div className="relative z-10">
-          <motion.h1 initial="hidden" animate="show" custom={0} variants={rise} className="display text-[clamp(3rem,7.4vw,5.4rem)] lg:text-[clamp(3rem,5.6vw,5.4rem)]">
+          <h1 className="hero-rise display text-[clamp(3rem,7.4vw,5.4rem)] lg:text-[clamp(3rem,5.6vw,5.4rem)]">
             One savings habit.
             <br />
             Three cultures.
             <br />
             <span className="italic text-gold">One contract.</span>
-          </motion.h1>
-          <motion.p initial="hidden" animate="show" custom={1} variants={rise} className="mt-7 max-w-[34rem] text-lg leading-relaxed text-paper-2">
+          </h1>
+          <p className="hero-rise mt-7 [animation-delay:80ms] max-w-[34rem] text-lg leading-relaxed text-paper-2">
             CircleFi is a rotating savings circle on Stellar. Everyone puts in the same amount each round, one member takes
             the whole pot, and the collateral everyone locks up front pays for anyone who skips.
-          </motion.p>
-          <motion.div initial="hidden" animate="show" custom={2} variants={rise} className="mt-9 flex flex-wrap items-center gap-3">
+          </p>
+          <div className="hero-rise mt-9 [animation-delay:160ms] flex flex-wrap items-center gap-3">
             <LinkButton href="/create" size="lg">
               Start a circle <ArrowRight />
             </LinkButton>
             <LinkButton href="/circles" size="lg" variant="secondary">
               Explore open circles
             </LinkButton>
-          </motion.div>
+          </div>
         </div>
-        <motion.figure
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative -mx-2 sm:mx-0"
+        <figure
+          className="hero-settle relative -mx-2 sm:mx-0"
         >
           <HeroRing />
           <figcaption className="mt-2 text-center text-xs text-paper-3">
             Illustration: six members, 100 USDC a week. Diego skips round 3 and his collateral pays.
           </figcaption>
-        </motion.figure>
+        </figure>
       </div>
     </section>
   );
@@ -132,10 +124,13 @@ function Cultures() {
 function CultureCard({ c }: { c: (typeof CULTURES)[number] }) {
   const local = useLocal(c.currency, 100);
   return (
-    <article className="flex flex-col rounded-3xl border border-line bg-ink-2 p-7">
+    <Tilt max={5} className="h-full" innerClassName="surface flex flex-col rounded-3xl p-7">
+      <article className="flex h-full flex-col">
       <p className="text-sm text-paper-3">{c.where}</p>
-      <h3 className="display mt-3 text-5xl">{c.name}</h3>
-      <p className="mt-1 font-display text-xl italic text-paper-2">{c.alt}</p>
+      <div style={{ transform: "translateZ(28px)" }}>
+        <h3 className="display mt-3 text-5xl">{c.name}</h3>
+        <p className="mt-1 font-display text-xl italic text-paper-2">{c.alt}</p>
+      </div>
       <p className="mt-6 leading-relaxed text-paper-2">{c.scene}</p>
       <dl className="mt-7 space-y-4 border-t border-line pt-6 text-[15px] leading-relaxed">
         <div>
@@ -150,7 +145,8 @@ function CultureCard({ c }: { c: (typeof CULTURES)[number] }) {
       <p className="mt-auto pt-8 text-sm text-paper-3">
         100 USDC a round <span className="text-paper-2">≈ <span className="tnum">{local}</span></span>
       </p>
-    </article>
+      </article>
+    </Tilt>
   );
 }
 
@@ -178,9 +174,7 @@ function HowItWorks() {
           {STEPS.map((s, i) => (
             <li key={s.title} className="relative">
               <div className="flex items-center gap-4">
-                <span className="display flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-gold/40 text-3xl text-gold">
-                  {i + 1}
-                </span>
+                <Coin n={i + 1} />
                 {i < STEPS.length - 1 && <span aria-hidden className="hidden h-px flex-1 bg-gradient-to-r from-gold/40 to-transparent md:block" />}
               </div>
               <h3 className="mt-6 text-xl font-medium">{s.title}</h3>
@@ -201,7 +195,7 @@ const FACTS = [
 
 function WhyStellar() {
   return (
-    <section className="border-y border-line bg-ink-2">
+    <section className="border-y border-line bg-[linear-gradient(180deg,rgb(255_240_210/0.03),transparent_60%),var(--color-ink-2)] shadow-[inset_0_1px_0_rgb(255_240_210/0.04),inset_0_-30px_60px_-40px_rgb(0_0_0/0.8)]">
       <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
         <h2 className="text-sm font-medium text-paper-2">Why it runs on Stellar</h2>
         <div className="mt-8 grid divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
@@ -222,8 +216,9 @@ function WhyStellar() {
 
 function Closing() {
   return (
-    <section>
-      <div className="mx-auto max-w-6xl px-5 pt-28 text-center sm:px-8 lg:pt-36">
+    <section className="relative overflow-hidden">
+      <Orbit />
+      <div className="relative mx-auto max-w-6xl px-5 pt-28 text-center sm:px-8 lg:pt-36">
         <h2 className="display mx-auto max-w-3xl text-[clamp(2.6rem,6vw,4.75rem)]">
           Bring your circle. <span className="italic text-gold">The contract keeps the turns.</span>
         </h2>
@@ -241,5 +236,39 @@ function Closing() {
         </div>
       </div>
     </section>
+  );
+}
+
+/** Step number struck like a gold coin: the pot's own material. */
+function Coin({ n }: { n: number }) {
+  return (
+    <span
+      className="display relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-3xl text-ink"
+      style={{
+        background: "radial-gradient(circle at 35% 30%, #fff1cc, var(--color-gold-2) 30%, var(--color-gold) 62%, var(--color-gold-deep))",
+        boxShadow: "inset 0 -3px 6px rgb(138 100 32 / 0.6), inset 0 2px 2px rgb(255 250 235 / 0.6), 0 10px 20px -8px rgb(0 0 0 / 0.8), 0 0 24px -8px rgb(233 180 76 / 0.5)",
+      }}
+    >
+      <span className="absolute inset-[5px] rounded-full border border-gold-deep/40" aria-hidden />
+      {n}
+    </span>
+  );
+}
+
+/** A table seen from the side: an elliptical orbit with the pot travelling round it. */
+function Orbit() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[58%] flex -translate-y-1/2 justify-center" style={{ perspective: 2400 }}>
+      <div className="relative aspect-square w-[min(960px,130vw)]" style={{ transform: "rotateX(72deg)", transformStyle: "preserve-3d" }}>
+        <div className="absolute inset-0 rounded-full border border-gold/25" />
+        <div className="absolute inset-[12%] rounded-full border border-line-2" />
+        <div className="orbit absolute inset-0">
+          <span
+            className="absolute left-1/2 top-0 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{ background: "radial-gradient(circle at 35% 30%, #fff3d1, var(--color-gold) 50%, var(--color-gold-deep))", boxShadow: "0 0 30px 6px rgb(233 180 76 / 0.45)" }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
