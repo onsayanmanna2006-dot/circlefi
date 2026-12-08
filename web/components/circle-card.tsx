@@ -6,6 +6,7 @@ import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodLabel, relativeDate, toNumber } from "@/lib/format";
 import type { Circle } from "@/lib/types";
 import { StatusChip } from "./circle-parts";
+import { Tilt } from "./depth";
 import { ArrowRight } from "./icons";
 import { useCurrency } from "./providers";
 
@@ -52,11 +53,9 @@ export function CircleCard({ c, me }: { c: Circle; me: string | null }) {
         : `All ${c.size} rounds paid out`;
 
   return (
-    <Link
-      href={`/circle/${c.id}`}
-      className="group flex flex-col gap-5 rounded-3xl border border-line bg-ink-2 p-5 transition-colors hover:border-line-2 hover:bg-[#17140f] sm:p-6"
-    >
-      <div className="flex items-start gap-4">
+    <Link href={`/circle/${c.id}`} className="group block h-full rounded-3xl">
+      <Tilt max={5} className="h-full" innerClassName="surface flex flex-col gap-5 rounded-3xl p-5 transition-[border-color] duration-300 group-hover:border-line-2 sm:p-6">
+      <div className="flex items-start gap-4" style={{ transform: "translateZ(18px)" }}>
         <MiniRing c={c} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -98,6 +97,7 @@ export function CircleCard({ c, me }: { c: Circle; me: string | null }) {
         </span>
         <ArrowRight className="text-paper-3 transition-transform duration-300 group-hover:translate-x-1 group-hover:text-paper" />
       </div>
+      </Tilt>
     </Link>
   );
 }

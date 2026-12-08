@@ -79,7 +79,7 @@ export default function CreatePage() {
           }}
         >
           <Field label="Each member pays" htmlFor="amount" hint={amountOk ? `≈ ${formatLocal(toNumber(amount!), currency, quote)}` : undefined}>
-            <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 transition-colors focus-within:border-gold ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
+            <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 shadow-[inset_0_2px_6px_rgb(0_0_0/0.45)] transition-colors focus-within:border-gold focus-within:shadow-[inset_0_2px_6px_rgb(0_0_0/0.45),0_0_0_4px_rgb(233_180_76/0.12)] ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
               <input
                 id="amount"
                 inputMode="decimal"
@@ -219,7 +219,7 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, set
 
   return (
     <aside aria-label="Preview" className="lg:sticky lg:top-24 lg:self-start">
-      <div className="rounded-[28px] border border-line bg-ink-2 p-6 sm:p-8">
+      <div className="surface-hi rounded-[28px] p-6 sm:p-8">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-paper-2">Preview</p>
           <Segmented
@@ -235,6 +235,8 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, set
           <RingStage
             seats={seats}
             showNames={false}
+            base={14}
+            depth={0.6}
             label={`${size} seats; you take seat 1`}
             center={
               <>
@@ -272,7 +274,7 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, set
           </div>
         </dl>
 
-        <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm">
+        <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
           <Shield className="mt-0.5 shrink-0 text-gold" />
           <p className="text-paper-2">
             {covered >= size ? (

@@ -20,6 +20,11 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Depth: light comes from above, shadows fall down and are warm-black, never coloured halos. */
+  --shadow-1: 0 1px 0 rgb(255 240 210 / 0.05) inset, 0 6px 16px -8px rgb(0 0 0 / 0.6);
+  --shadow-2: 0 1px 0 rgb(255 240 210 / 0.07) inset, 0 18px 40px -18px rgb(0 0 0 / 0.75), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+  --shadow-3: 0 1px 0 rgb(255 240 210 / 0.09) inset, 0 40px 80px -30px rgb(0 0 0 / 0.85), 0 8px 20px -10px rgb(0 0 0 / 0.6);
 }
 
 @layer base {
@@ -93,6 +98,22 @@
   line-height: 0.98;
 }
 
+/* A lacquered panel: faint top light, darker foot, soft drop shadow. */
+@utility surface {
+  background:
+    linear-gradient(180deg, rgb(255 240 210 / 0.035), rgb(255 240 210 / 0) 40%),
+    var(--color-ink-2);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-2);
+}
+@utility surface-hi {
+  background:
+    linear-gradient(180deg, rgb(255 240 210 / 0.06), rgb(255 240 210 / 0) 45%),
+    #16130f;
+  border: 1px solid var(--color-line-2);
+  box-shadow: var(--shadow-3);
+}
+
 /* Contribution lines flow toward the pot; payout line flows to the receiver. */
 @keyframes flow {
   to { stroke-dashoffset: -24; }
@@ -118,6 +139,47 @@
   animation: shimmer 1.6s linear infinite;
   border-radius: 12px;
 }
+/* Ambient light: two very slow pools of warm and cool light behind the page. */
+@keyframes drift-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-6vw, 4vh, 0) scale(1.08); }
+}
+@keyframes drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); }
+  50% { transform: translate3d(5vw, -5vh, 0) scale(0.95); }
+}
+.ambient-a { animation: drift-a 38s ease-in-out infinite; }
+.ambient-b { animation: drift-b 46s ease-in-out infinite; }
+
+/* The orbit behind the closing call to action: the pot going round the table. */
+@keyframes orbit {
+  to { transform: rotate(360deg); }
+}
+.orbit { animation: orbit 28s linear infinite; }
+
+/* Page entrance on client navigation (app/template.tsx). Opacity and a short rise only: no blur. */
+@keyframes page-enter {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+}
+/* Loading seats lighting up in turn (circle page). Static at half strength when motion is reduced. */
+@keyframes seat-pulse {
+  0%, 100% { stroke-opacity: 0.1; }
+  50% { stroke-opacity: 0.9; }
+}
+/* Landing hero entrance. CSS, so it completes without JavaScript; skipped under reduced motion. */
+@keyframes hero-rise {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+}
+@keyframes hero-settle {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero-rise { animation: hero-rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .hero-settle { animation: hero-settle 1.2s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .page-enter { animation: page-enter 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .seat-pulse { animation: seat-pulse 1.8s ease-in-out infinite; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .flow, .breathe, .skeleton { animation: none; }
+  .flow, .breathe, .skeleton, .ambient-a, .ambient-b, .orbit { animation: none; }
 }

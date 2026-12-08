@@ -60,7 +60,7 @@ export default function MePage() {
         </EmptyState>
       ) : (
         <>
-          <section aria-label="Summary" className="grid overflow-hidden rounded-[28px] border border-line bg-ink-2 md:grid-cols-[1.4fr_1fr_1fr]">
+          <section aria-label="Summary" className="surface-hi grid overflow-hidden rounded-[28px] md:grid-cols-[1.4fr_1fr_1fr]">
             <div className="border-b border-line p-6 sm:p-8 md:border-b-0 md:border-r">
               <p className="text-sm text-paper-2">Next payment due</p>
               {next ? (

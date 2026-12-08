@@ -59,7 +59,7 @@ export function LeaveCircle({ c, me }: { c: Circle; me: string }) {
         aria-labelledby="leave-title"
         onCancel={(e) => tx.pending && e.preventDefault()}
         onClick={(e) => e.target === dialog.current && close()}
-        className="m-auto w-[min(92vw,30rem)] rounded-[28px] border border-line-2 bg-ink-2 p-0 text-paper shadow-[0_32px_80px_-24px_rgb(0_0_0/0.8)] backdrop:bg-ink/75 backdrop:backdrop-blur-sm"
+        className="surface-hi m-auto w-[min(92vw,30rem)] rounded-[28px] p-0 text-paper backdrop:bg-ink/75 backdrop:backdrop-blur-sm"
       >
         {snap && (
           <div className="p-6 sm:p-8">
