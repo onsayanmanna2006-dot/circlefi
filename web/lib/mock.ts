@@ -54,7 +54,7 @@ const seeds: Seed[] = [
   { id: 11, amount: 100, size: 10, period: MONTH, status: "Open", members: A.slice(22, 31) },
   { id: 10, amount: 75, size: 5, period: WEEK, status: "Active", round: 3, deadlineIn: 4 * D + 2 * H,
     members: [A[31], A[32], A[33], A[34], A[35]], paid: [A[31], A[33]] },
-  { id: 13, amount: 30, size: 6, period: WEEK, status: "Open", collateral: 60, members: [A[36], A[37]] },
+  { id: 13, amount: 30, size: 6, period: WEEK, status: "Open", collateral: 60, members: [A[36], ME, A[37]] },
   { id: 5, amount: 150, size: 4, period: WEEK, status: "Done", round: 4, members: [A[38], A[39], A[1], A[2]],
     withdrawn: [A[38], A[39], A[1], A[2]] },
 ];
@@ -140,6 +140,18 @@ export const mockImpl: CircleFiImpl = {
         c.status = "Active";
         c.deadline = now() + c.period;
       }
+    });
+  },
+  leave(id, member, on) {
+    return tx(on, () => {
+      const c = load(id);
+      if (c.status !== "Open") throw new CircleFiError("This circle has already started, so seats can no longer be taken or given up.");
+      const idx = c.members.indexOf(member);
+      if (idx < 0) throw new CircleFiError("Only members of this circle can do that.");
+      const refunded = c.locked[member] ?? 0n;
+      c.members.splice(idx, 1); // later members move up one seat, as in the contract
+      delete c.locked[member];
+      return { refunded };
     });
   },
   contribute(id, member, on) {

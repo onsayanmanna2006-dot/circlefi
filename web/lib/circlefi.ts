@@ -1,7 +1,7 @@
 // The only module pages talk to. MOCK mode serves in-memory demo circles; live mode calls the
 // deployed Soroban contract through the generated bindings. Both implement `CircleFiImpl`.
 import { MOCK } from "./config";
-import type { Circle, CreateParams, OnStatus, Payout, TxResult } from "./types";
+import type { Circle, CreateParams, LeaveResult, OnStatus, Payout, TxResult } from "./types";
 
 export interface CircleFiImpl {
   list(): Promise<Circle[]>;
@@ -9,6 +9,8 @@ export interface CircleFiImpl {
   payouts(circle: Circle): Promise<Payout[]>;
   create(creator: string, p: CreateParams, on: OnStatus): Promise<TxResult<number>>;
   join(id: number, member: string, on: OnStatus): Promise<TxResult>;
+  /** Open circles only: gives up the seat and returns the member's locked collateral. */
+  leave(id: number, member: string, on: OnStatus): Promise<TxResult<LeaveResult>>;
   contribute(id: number, member: string, on: OnStatus): Promise<TxResult>;
   /** Anyone may trigger a payout; `caller` signs and pays the fee. */
   payout(id: number, caller: string, on: OnStatus): Promise<TxResult<string>>;
@@ -31,6 +33,7 @@ export const circlefi = {
   payouts: (c: Circle) => impl().then((i) => i.payouts(c)),
   create: (creator: string, p: CreateParams, on: OnStatus) => impl().then((i) => i.create(creator, p, on)).then(changed),
   join: (id: number, member: string, on: OnStatus) => impl().then((i) => i.join(id, member, on)).then(changed),
+  leave: (id: number, member: string, on: OnStatus) => impl().then((i) => i.leave(id, member, on)).then(changed),
   contribute: (id: number, member: string, on: OnStatus) => impl().then((i) => i.contribute(id, member, on)).then(changed),
   payout: (id: number, caller: string, on: OnStatus) => impl().then((i) => i.payout(id, caller, on)).then(changed),
   withdraw: (id: number, member: string, on: OnStatus) => impl().then((i) => i.withdraw(id, member, on)).then(changed),
@@ -41,10 +44,10 @@ export const circlefi = {
 const CONTRACT_ERRORS: Record<number, string> = {
   1: "This circle does not exist.",
   2: "Those circle settings are not allowed.",
-  3: "This circle is no longer open to join.",
+  3: "This circle has already started, so seats can no longer be taken or given up.",
   4: "You are already a member of this circle.",
   5: "This circle is not active.",
-  6: "Only members can pay into this circle.",
+  6: "Only members of this circle can do that.",
   7: "You have already paid this round.",
   8: "The deadline for this round has passed.",
   9: "Not everyone has paid and the deadline has not passed yet.",
@@ -54,13 +57,23 @@ const CONTRACT_ERRORS: Record<number, string> = {
 
 export class CircleFiError extends Error {}
 
+/** The member said no in their wallet: nothing was signed or sent. */
+export class TxCancelled extends CircleFiError {
+  constructor() {
+    super("You declined the request in your wallet. Nothing was sent.");
+  }
+}
+
+export const isCancellation = (e: unknown) =>
+  e instanceof TxCancelled || (!(e instanceof CircleFiError) && /declined|rejected|denied/i.test(e instanceof Error ? e.message : String(e)));
+
 /** Turns wallet, RPC and contract failures into one sentence a member can act on. */
 export function explainError(e: unknown): string {
   if (e instanceof CircleFiError) return e.message;
   const msg = e instanceof Error ? e.message : String(e);
   const code = msg.match(/Error\(Contract, #(\d+)\)/)?.[1];
   if (code && CONTRACT_ERRORS[+code]) return CONTRACT_ERRORS[+code];
-  if (/declined|rejected|denied/i.test(msg)) return "You declined the request in your wallet.";
+  if (isCancellation(e)) return new TxCancelled().message;
   if (/balance|underfunded|insufficient/i.test(msg)) return "Not enough USDC in this wallet for this payment.";
   if (/trustline/i.test(msg)) return "This wallet has no USDC trustline yet. Add USDC in Freighter, then try again.";
   if (/fetch|network|timeout/i.test(msg)) return "Could not reach the Stellar network. Check your connection and try again.";

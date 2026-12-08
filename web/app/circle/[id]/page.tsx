@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CircleRing, Countdown, PotProgress, ShareButton, StatusChip, TxLink, TxProgress, terms } from "@/components/circle-parts";
 import { Avatar } from "@/components/brand";
+import { LeaveCircle } from "@/components/leave-circle";
 import { Check, Shield } from "@/components/icons";
 import { useCurrency, useWallet } from "@/components/providers";
 import { Button, EmptyState, ErrorState, LinkButton, Skeleton } from "@/components/ui";
@@ -206,6 +207,7 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
             Close
           </button>
         )}
+        {me && !busy && <LeaveCircle c={c} me={me} />}
       </div>
     </div>
   );

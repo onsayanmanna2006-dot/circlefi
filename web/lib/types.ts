@@ -33,7 +33,7 @@ export interface Payout {
   at?: number;
 }
 
-export type TxStatus = "idle" | "signing" | "submitting" | "confirmed" | "failed";
+export type TxStatus = "idle" | "signing" | "submitting" | "confirmed" | "failed" | "cancelled";
 export type OnStatus = (s: TxStatus) => void;
 
 export interface TxResult<T = void> {
@@ -46,4 +46,12 @@ export interface CreateParams {
   collateral: bigint;
   size: number;
   period: number;
+}
+
+export interface LeaveResult {
+  /**
+   * Collateral returned to the member. Live mode sets it only from the token `transfer` event in the
+   * confirmed transaction; null means the refund could not be read from that transaction.
+   */
+  refunded: bigint | null;
 }

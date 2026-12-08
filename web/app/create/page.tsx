@@ -164,7 +164,7 @@ export default function CreatePage() {
               Two approvals: one creates the circle, the second takes your seat and locks your {collateral !== null ? formatUnits(collateral) : ""} USDC collateral.
             </p>
             <TxProgress status={tx.status} hash={tx.hash} error={tx.error} onRetry={() => (tx.reset(), void submit())} />
-            {createdId !== null && tx.status === "failed" && (
+            {createdId !== null && (tx.status === "failed" || tx.status === "cancelled") && (
               <p className="mt-3 text-sm text-paper-2">
                 Circle #{createdId} was created; only taking your seat failed. Try again, or{" "}
                 <a className="text-paper underline underline-offset-4" href={`/circle/${createdId}`}>open the circle</a> and join from there.
