@@ -247,3 +247,26 @@ fn every_write_extends_ttl() {
     t.client.join(&id, &t.members[1]);
     assert_eq!(ttl(&t), BUMP_TO);
 }
+
+#[test]
+fn leave_refunds_collateral_and_keeps_order() {
+    let t = setup(4);
+    let id = t.new_circle(4);
+    for m in &t.members[..3] {
+        t.client.join(&id, m);
+    }
+    t.client.leave(&id, &t.members[1]);
+    assert_eq!(t.token.balance(&t.members[1]), 1_000);
+    let c = t.client.get(&id);
+    assert_eq!(c.members, vec![&t.env, t.members[0].clone(), t.members[2].clone()]);
+    assert!(c.locked.get(t.members[1].clone()).is_none());
+    // can't leave twice, and a non-member can't leave
+    fails(t.client.try_leave(&id, &t.members[1]), Error::NotMember);
+    fails(t.client.try_leave(&id, &t.members[3]), Error::NotMember);
+    // can rejoin; circle still fills and goes Active
+    t.client.join(&id, &t.members[1]);
+    t.client.join(&id, &t.members[3]);
+    assert_eq!(t.client.get(&id).status, Status::Active);
+    // no leaving once Active
+    fails(t.client.try_leave(&id, &t.members[0]), Error::NotOpen);
+}

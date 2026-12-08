@@ -142,6 +142,32 @@ impl CircleFi {
         env.events().publish((symbol_short!("joined"), id), member);
     }
 
+    /// While the circle is still Open, a member can leave and get their collateral back.
+    /// Join order of the remaining members is preserved.
+    pub fn leave(env: Env, id: u32, member: Address) {
+        member.require_auth();
+        let mut c = load(&env, id);
+        if c.status != Status::Open {
+            panic_with_error!(&env, Error::NotOpen);
+        }
+        let idx = c
+            .members
+            .first_index_of(&member)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotMember));
+        let refund = c.locked.get(member.clone()).unwrap_or(0);
+        c.members.remove(idx);
+        c.locked.remove(member.clone());
+        if refund > 0 {
+            token::Client::new(&env, &c.token).transfer(
+                &env.current_contract_address(),
+                &member,
+                &refund,
+            );
+        }
+        save(&env, id, &c);
+        env.events().publish((symbol_short!("left"), id), member);
+    }
+
     pub fn contribute(env: Env, id: u32, member: Address) {
         member.require_auth();
         let mut c = load(&env, id);

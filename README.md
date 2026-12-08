@@ -50,13 +50,14 @@ Rules worth knowing:
 |---|---|
 | `create(creator, token, amount, collateral, size, period) -> u32` | ids start at 1; `2 <= size <= 50`, `period` in seconds |
 | `join(id, member)` | locks `collateral`; the last seat flips the circle to Active |
+| `leave(id, member)` | only while Open; refunds collateral, keeps join order |
 | `contribute(id, member)` | pays `amount` for the current round |
 | `payout(id) -> Address` | anyone; returns the winner |
 | `withdraw(id, member) -> i128` | only when Done; returns unslashed collateral |
 | `get(id) -> Circle` | `token, amount, collateral, size, period, status (Open/Active/Done), round, deadline, members, locked, paid, defaulted` |
 | `list(start, limit) -> Vec<(u32, Circle)>` | up to 50 circles with id ≥ `start`; the UI filters on `status` |
 
-Events: `("created",) → id` · `("joined", id) → member` · `("paid", id, round) → member` · `("payout", id, round) → (winner, pot)`
+Events: `("created",) → id` · `("joined", id) → member` · `("left", id) → member` · `("paid", id, round) → member` · `("payout", id, round) → (winner, pot)`
 
 Errors (contract error codes): `1 NotFound, 2 BadParams, 3 NotOpen, 4 AlreadyJoined, 5 NotActive, 6 NotMember, 7 AlreadyPaid, 8 TooLate, 9 TooEarly, 10 NotDone, 11 NothingToWithdraw`.
 
