@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { circlefi, explainError, onChange } from "./circlefi";
+import { circlefi, explainError, isCancellation, onChange } from "./circlefi";
 import { MOCK } from "./config";
 import type { Circle, OnStatus, Payout, TxStatus } from "./types";
 
@@ -77,7 +77,7 @@ export function useTx<T>() {
       return { ok: true, value: r.value };
     } catch (e) {
       setError(explainError(e));
-      setStatus("failed");
+      setStatus(isCancellation(e) ? "cancelled" : "failed");
       return { ok: false };
     } finally {
       busy.current = false;

@@ -1,6 +1,6 @@
 // Freighter wallet access. In MOCK mode the app uses a demo address and never opens Freighter.
 import { getAddress, getNetworkDetails, isConnected, requestAccess, signTransaction } from "@stellar/freighter-api";
-import { CircleFiError } from "./circlefi";
+import { CircleFiError, TxCancelled } from "./circlefi";
 import { MOCK, NETWORK } from "./config";
 import { DEMO_ADDRESS } from "./mock-people";
 
@@ -39,6 +39,9 @@ export async function signWithFreighter(xdr: string, opts?: { networkPassphrase?
   if (!net.error && net.networkPassphrase !== NETWORK.passphrase)
     throw new CircleFiError("Freighter is on another network. Switch it to Testnet and try again.");
   const res = await signTransaction(xdr, { networkPassphrase: NETWORK.passphrase, address: opts?.address });
-  if (res.error) throw new CircleFiError(/declin|reject/i.test(res.error.message ?? "") ? "You declined the request in your wallet." : res.error.message ?? "Signing failed.");
+  if (res.error) {
+    if (/declin|reject|denied|cancel/i.test(res.error.message ?? "")) throw new TxCancelled();
+    throw new CircleFiError(res.error.message ?? "Signing failed.");
+  }
   return { signedTxXdr: res.signedTxXdr, signerAddress: res.signerAddress };
 }

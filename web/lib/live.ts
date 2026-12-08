@@ -1,11 +1,11 @@
 // Live mode: the deployed CircleFi contract on Stellar testnet, through the generated bindings.
-import { nativeToScVal, rpc, scValToNative } from "@stellar/stellar-sdk";
+import { nativeToScVal, rpc, scValToNative, StrKey, type xdr } from "@stellar/stellar-sdk";
 import type { AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import type { CircleFiImpl } from "./circlefi";
 import { CircleFiError } from "./circlefi";
 import { NETWORK } from "./config";
 import { Client, type Circle as RawCircle } from "./contract/bindings";
-import type { Circle, OnStatus, Payout, TxResult } from "./types";
+import type { Circle, LeaveResult, OnStatus, Payout, TxResult } from "./types";
 import { signWithFreighter } from "./wallet";
 
 if (!NETWORK.contractId) console.warn("NEXT_PUBLIC_CONTRACT_ID is not set; live mode cannot reach the contract.");
@@ -38,8 +38,10 @@ function normalise(id: number, c: RawCircle): Circle {
   };
 }
 
+type Confirmed = rpc.Api.GetSuccessfulTransactionResponse;
+
 /** Simulate, ask Freighter to sign, submit, and wait for the ledger. */
-async function send<T>(source: string, on: OnStatus, build: (c: Client) => Promise<AssembledTransaction<T>>): Promise<TxResult<T>> {
+async function send<T>(source: string, on: OnStatus, build: (c: Client) => Promise<AssembledTransaction<T>>): Promise<TxResult<T> & { confirmed: Confirmed }> {
   const client = new Client({ ...opts, publicKey: source, signTransaction: signWithFreighter });
   on("signing");
   const tx = await build(client); // simulation; contract errors surface here
@@ -47,10 +49,35 @@ async function send<T>(source: string, on: OnStatus, build: (c: Client) => Promi
   on("submitting");
   const sent = await tx.send();
   const hash = sent.sendTransactionResponse?.hash ?? "";
-  if (sent.getTransactionResponse?.status !== rpc.Api.GetTransactionStatus.SUCCESS)
+  const res = sent.getTransactionResponse;
+  if (res?.status !== rpc.Api.GetTransactionStatus.SUCCESS)
     throw new CircleFiError("The network rejected this transaction. Nothing was charged except the fee.");
   on("confirmed");
-  return { hash, value: sent.result };
+  return { hash, value: sent.result, confirmed: res };
+}
+
+/**
+ * The amount the token contract moved to `to` in a confirmed transaction, read from its SEP-41
+ * `transfer` events. Returns null when no such event can be found or decoded.
+ */
+export function transferredTo(confirmed: Confirmed, token: string, to: string): bigint | null {
+  let total: bigint | null = null;
+  const events: xdr.ContractEvent[] = (confirmed.events?.contractEventsXdr ?? []).flat();
+  for (const ev of events) {
+    try {
+      const id = ev.contractId();
+      if (!id || StrKey.encodeContract(id as unknown as Buffer) !== token) continue;
+      const body = ev.body().v0();
+      const topics = body.topics().map((t) => scValToNative(t));
+      if (topics[0] !== "transfer" || topics[2] !== to) continue;
+      const data = scValToNative(body.data()) as bigint | { amount: bigint };
+      const amount = typeof data === "bigint" ? data : BigInt(data.amount);
+      total = (total ?? 0n) + amount;
+    } catch {
+      /* not a decodable transfer event: skip */
+    }
+  }
+  return total;
 }
 
 async function payoutEvents(id: number): Promise<Payout[]> {
@@ -116,6 +143,12 @@ export const liveImpl: CircleFiImpl = {
       c.create({ creator, token: NETWORK.tokenId, amount: p.amount, collateral: p.collateral, size: p.size, period: BigInt(p.period) }),
     ).then((r) => ({ ...r, value: Number(r.value) })),
   join: (id, member, on) => send(member, on, (c) => c.join({ id, member })).then((r) => ({ ...r, value: undefined })),
+  async leave(id, member, on): Promise<TxResult<LeaveResult>> {
+    const token = (await reader.get({ id })).result.token;
+    const r = await send(member, on, (c) => c.leave({ id, member }));
+    // Only claim a refund the ledger shows: the token transfer inside this confirmed transaction.
+    return { hash: r.hash, value: { refunded: transferredTo(r.confirmed, token, member) } };
+  },
   contribute: (id, member, on) => send(member, on, (c) => c.contribute({ id, member })).then((r) => ({ ...r, value: undefined })),
   payout: (id, caller, on) => send(caller, on, (c) => c.payout({ id })),
   withdraw: (id, member, on) => send(member, on, (c) => c.withdraw({ id, member })).then((r) => ({ ...r, value: BigInt(r.value) })),

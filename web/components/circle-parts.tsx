@@ -157,7 +157,17 @@ export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus;
   return (
     <AnimatePresence>
       <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="overflow-hidden" aria-live="polite">
-        {status === "failed" ? (
+        {status === "cancelled" ? (
+          <div role="status" className="mt-4 rounded-2xl border border-line-2 bg-ink-3 p-4 text-sm">
+            <p className="font-medium text-paper">Cancelled</p>
+            <p className="mt-1 text-paper-2">{error}</p>
+            {onRetry && (
+              <button onClick={onRetry} className="mt-3 font-medium text-paper underline underline-offset-4 hover:text-gold">
+                Try again
+              </button>
+            )}
+          </div>
+        ) : status === "failed" ? (
           <div role="alert" className="mt-4 rounded-2xl border border-coral/30 bg-coral/[0.06] p-4 text-sm">
             <p className="font-medium text-coral">Transaction failed</p>
             <p className="mt-1 text-paper-2">{error}</p>
