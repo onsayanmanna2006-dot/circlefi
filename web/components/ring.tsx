@@ -1,0 +1,215 @@
+"use client";
+
+import { motion } from "framer-motion";
+import type { ReactNode } from "react";
+
+export type SeatState = "paid" | "unpaid" | "covered" | "idle" | "empty";
+
+export interface Seat {
+  key: string;
+  name: string;
+  /** Text inside the disc ("You", "V", "GB"). */
+  mark: string;
+  hue: number;
+  state: SeatState;
+  /** This seat receives the pot this round. */
+  receiver?: boolean;
+  /** This seat already received a pot. */
+  received?: boolean;
+  /** Ever missed a round: collateral was used. */
+  defaulted?: boolean;
+  me?: boolean;
+}
+
+const S = 560; // viewBox
+const C = S / 2;
+const R = 178; // seat orbit
+const POT = 96; // pot disc radius
+const PAD = 80; // side room for labels
+const VB = `${-PAD} 0 ${S + 2 * PAD} ${S}`;
+
+const polar = (i: number, n: number, r = R) => {
+  const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+  return { x: C + r * Math.cos(a), y: C + r * Math.sin(a), cos: Math.cos(a), sin: Math.sin(a) };
+};
+
+const STROKE: Record<SeatState, string> = {
+  paid: "var(--color-verdigris)",
+  unpaid: "var(--color-paper-3)",
+  covered: "var(--color-coral)",
+  idle: "var(--color-line-2)",
+  empty: "var(--color-paper-3)",
+};
+
+/**
+ * Seats around a table with the pot in the middle. Paid seats stream verdigris into the pot,
+ * covered seats stream coral (collateral), and the pot streams gold to this round's receiver.
+ */
+export function RingStage({ seats, center, label, orbTo, showNames = true }: {
+  seats: Seat[];
+  center: ReactNode;
+  label: string;
+  /** Index of the seat the pot orb travels to (payout moment), or null to keep it centred. */
+  orbTo?: number | null;
+  showNames?: boolean;
+}) {
+  const n = seats.length;
+  const r = Math.min(27, ((Math.PI * R) / n) * 0.5); // disc radius shrinks for big circles
+  const names = showNames && n <= 12;
+  const target = orbTo != null ? polar(orbTo, n) : null;
+  const ri = seats.findIndex((s) => s.receiver);
+  const rest = ri >= 0 ? polar(ri, n, POT + 2) : { x: C, y: C - POT - 2 };
+
+  return (
+    <div className="relative mx-auto aspect-[720/560] w-full max-w-[680px]">
+      <svg viewBox={VB} className="h-full w-full overflow-visible" role="img" aria-label={label}>
+        <defs>
+          <radialGradient id="pot-glow">
+            <stop offset="0%" stopColor="var(--color-gold)" stopOpacity=".55" />
+            <stop offset="55%" stopColor="var(--color-gold)" stopOpacity=".12" />
+            <stop offset="100%" stopColor="var(--color-gold)" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="orb" cx="38%" cy="32%">
+            <stop offset="0%" stopColor="#fff3d1" />
+            <stop offset="45%" stopColor="var(--color-gold)" />
+            <stop offset="100%" stopColor="var(--color-gold-deep)" />
+          </radialGradient>
+        </defs>
+
+        {/* the table */}
+        <circle cx={C} cy={C} r={R + 44} fill="none" stroke="var(--color-line)" />
+        <circle cx={C} cy={C} r={R} fill="none" stroke="var(--color-line-2)" strokeDasharray="1 7" strokeLinecap="round" />
+        <circle className="breathe" cx={C} cy={C} r={POT * 1.9} fill="url(#pot-glow)" />
+
+        {/* flows */}
+        {seats.map((s, i) => {
+          const p = polar(i, n, R - r - 8);
+          const q = polar(i, n, POT + 10);
+          if (s.state === "paid" || s.state === "covered")
+            return (
+              <motion.line
+                key={`in-${s.key}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.5 }}
+                x1={p.x} y1={p.y} x2={q.x} y2={q.y}
+                stroke={STROKE[s.state]}
+                strokeWidth="1.6"
+                strokeDasharray="2 10"
+                strokeLinecap="round"
+                className="flow"
+              />
+            );
+          return null;
+        })}
+        {seats.map((s, i) => {
+          if (!s.receiver) return null;
+          const p = polar(i, n, POT + 10);
+          const q = polar(i, n, R - r - 12);
+          return (
+            <line key="out" x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="var(--color-gold)" strokeWidth="2.4" strokeDasharray="4 8" strokeLinecap="round" className="flow" />
+          );
+        })}
+
+        {/* seats */}
+        {seats.map((s, i) => {
+          const { x, y, cos, sin } = polar(i, n);
+          const anchor = cos > 0.3 ? "start" : cos < -0.3 ? "end" : "middle";
+          const caption = s.receiver || s.defaulted || s.state === "empty";
+          const gap = r + (s.receiver ? 28 : s.defaulted ? 22 : 16);
+          const lx = x + cos * gap;
+          // Labels sit outside the seat; above the top seat, the caption line goes above the name.
+          const ly = y + sin * gap + (Math.abs(cos) <= 0.3 ? (sin > 0 ? 20 : caption ? -28 : -6) : caption ? -6 : 6);
+          return (
+            <g key={s.key}>
+              {s.receiver && (
+                <>
+                  <circle className="breathe" cx={x} cy={y} r={r + 18} fill="var(--color-gold)" opacity=".18" />
+                  <circle cx={x} cy={y} r={r + 9} fill="none" stroke="var(--color-gold)" strokeWidth="2" />
+                </>
+              )}
+              {s.defaulted && !s.receiver && (
+                <circle cx={x} cy={y} r={r + 9} fill="none" stroke="var(--color-coral)" strokeWidth="1.6" strokeOpacity=".85" />
+              )}
+              <motion.circle
+                cx={x} cy={y} r={r + 4.5}
+                fill="none"
+                animate={{ stroke: s.receiver ? "var(--color-gold)" : STROKE[s.state] }}
+                transition={{ duration: 0.5 }}
+                strokeWidth={s.state === "paid" || s.state === "covered" ? 2.4 : 1.4}
+                strokeDasharray={s.state === "unpaid" || s.state === "empty" ? "3 4" : undefined}
+              />
+              {s.state === "empty" ? (
+                <>
+                  <circle cx={x} cy={y} r={r} fill="var(--color-ink)" />
+                  <path d={`M${x - 6} ${y}h12M${x} ${y - 6}v12`} stroke="var(--color-paper-3)" strokeWidth="1.6" strokeLinecap="round" />
+                </>
+              ) : (
+                <>
+                  <circle cx={x} cy={y} r={r} fill={s.me ? "var(--color-paper)" : `oklch(0.36 0.05 ${s.hue})`} />
+                  <text
+                    x={x} y={y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={s.me ? r * 0.62 : r * 0.82}
+                    fontWeight="600"
+                    fill={s.me ? "var(--color-ink)" : `oklch(0.9 0.04 ${s.hue})`}
+                    style={{ fontFamily: "var(--font-sans)" }}
+                  >
+                    {s.mark}
+                  </text>
+                </>
+              )}
+              {/* status pip: tick for paid, coin for received, bang for covered */}
+              {(s.state === "paid" || s.received || s.state === "covered") && (
+                <g transform={`translate(${x + r * 0.74} ${y - r * 0.74})`}>
+                  <circle r="9" fill={s.state === "covered" ? "var(--color-coral)" : s.received && s.state !== "paid" ? "var(--color-gold)" : "var(--color-verdigris)"} stroke="var(--color-ink)" strokeWidth="2.5" />
+                  {s.state === "covered" ? (
+                    <path d="M0 -4v4M0 3.2v.1" stroke="var(--color-ink)" strokeWidth="2" strokeLinecap="round" />
+                  ) : s.received && s.state !== "paid" ? (
+                    <circle r="3.2" fill="none" stroke="var(--color-ink)" strokeWidth="1.6" />
+                  ) : (
+                    <path d="m-3.6 0 2.4 2.4 4.8-4.8" fill="none" stroke="var(--color-ink)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  )}
+                </g>
+              )}
+              {names && (
+                <text x={lx} y={ly} textAnchor={anchor} style={{ fontFamily: "var(--font-sans)" }}>
+                  <tspan fontSize="22" fontWeight="500" fill={s.receiver ? "var(--color-gold-2)" : "var(--color-paper)"}>{s.name}</tspan>
+                  {caption && (
+                    <tspan x={lx} dy="22" fontSize="17" fill={s.receiver ? "var(--color-gold)" : s.state === "empty" ? "var(--color-paper-3)" : "var(--color-coral)"}>
+                      {s.receiver ? "receives the pot" : s.state === "empty" ? "open seat" : "collateral used"}
+                    </tspan>
+                  )}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+      </svg>
+
+      {/* glass pot with the numbers */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div
+          className="flex aspect-square w-[27.5%] flex-col items-center justify-center rounded-full border border-gold/25 bg-ink/55 text-center backdrop-blur-md"
+          style={{ boxShadow: "inset 0 1px 0 rgb(246 207 125 / 0.18), 0 20px 50px -20px rgb(233 180 76 / 0.35)" }}
+        >
+          {center}
+        </div>
+      </div>
+
+      {/* the pot as a coin: rests on the rim facing this round's receiver, travels to them on payout */}
+      <svg viewBox={VB} className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+        <motion.circle
+          r="15"
+          fill="url(#orb)"
+          initial={false}
+          animate={target ? { cx: target.x, cy: target.y } : { cx: rest.x, cy: rest.y }}
+          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+          style={{ filter: "drop-shadow(0 0 14px rgb(233 180 76 / 0.75))" }}
+        />
+      </svg>
+    </div>
+  );
+}

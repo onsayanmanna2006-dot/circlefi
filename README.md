@@ -60,6 +60,14 @@ Events: `("created",) → id` · `("joined", id) → member` · `("paid", id, ro
 
 Errors (contract error codes): `1 NotFound, 2 BadParams, 3 NotOpen, 4 AlreadyJoined, 5 NotActive, 6 NotMember, 7 AlreadyPaid, 8 TooLate, 9 TooEarly, 10 NotDone, 11 NothingToWithdraw`.
 
+## Web app
+
+The frontend lives in [`web/`](web/README.md): Next.js + Tailwind + Framer Motion, Freighter for signing. It runs on demo data by default (`NEXT_PUBLIC_MOCK=true`) and against the deployed testnet contract with `NEXT_PUBLIC_MOCK=false`.
+
+```bash
+cd web && cp .env.example .env.local && npm install && npm run dev
+```
+
 ## Run, test, deploy
 
 ```bash

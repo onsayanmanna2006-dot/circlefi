@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0c0b09;          /* lacquered table at night */
+  --color-ink-2: #13110e;        /* raised surfaces */
+  --color-ink-3: #1b1814;        /* inputs, wells */
+  --color-line: rgb(244 226 190 / 0.09);
+  --color-line-2: rgb(244 226 190 / 0.16);
+  --color-paper: #f3ede2;        /* primary text */
+  --color-paper-2: #b3aa9a;      /* secondary text, 8.6:1 on ink */
+  --color-paper-3: #8a8172;      /* tertiary, 5.1:1 on ink */
+  --color-gold: #e9b44c;         /* the pot, money, primary action */
+  --color-gold-2: #f6cf7d;
+  --color-gold-deep: #8a6420;
+  --color-verdigris: #6fb7c8;    /* paid, links: the cool secondary */
+  --color-verdigris-deep: #23505b;
+  --color-coral: #f0806b;        /* defaulted / collateral used */
+
+  --font-display: var(--font-instrument), "Times New Roman", serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-ink);
+    color: var(--color-paper);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Soft film grain over everything; fixed so it does not scroll. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 60;
+    opacity: 0.07;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .85  0 0 0 1.1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  ::selection {
+    background: var(--color-gold);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  a {
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+  }
+  input {
+    caret-color: var(--color-gold);
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+  * {
+    scrollbar-color: var(--color-line-2) transparent;
+    scrollbar-width: thin;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 0.98;
+}
+
+/* Contribution lines flow toward the pot; payout line flows to the receiver. */
+@keyframes flow {
+  to { stroke-dashoffset: -24; }
+}
+.flow {
+  animation: flow 1.2s linear infinite;
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.06); }
+}
+.breathe {
+  animation: breathe 3.2s var(--ease-out-expo) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-ink-2) 0%, var(--color-ink-3) 50%, var(--color-ink-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+  border-radius: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow, .breathe, .skeleton { animation: none; }
+}
