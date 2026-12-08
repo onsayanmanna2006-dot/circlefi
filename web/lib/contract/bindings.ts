@@ -35,7 +35,7 @@ if (typeof window !== "undefined") {
 export const networks = {
   testnet: {
     networkPassphrase: "Test SDF Network ; September 2015",
-    contractId: "CB7XQH35NQTZT42XI6H46JBUHND2BOUCWAR47VFYA7TA4TKEUS5MMU75",
+    contractId: "CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M",
   }
 } as const
 
@@ -93,6 +93,13 @@ export interface Client {
   list: ({start, limit}: {start: u32, limit: u32}, options?: MethodOptions) => Promise<AssembledTransaction<Array<readonly [u32, Circle]>>>
 
   /**
+   * Construct and simulate a leave transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * While the circle is still Open, a member can leave and get their collateral back.
+   * Join order of the remaining members is preserved.
+   */
+  leave: ({id, member}: {id: u32, member: string}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
+
+  /**
    * Construct and simulate a create transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   create: ({creator, token, amount, collateral, size, period}: {creator: string, token: string, amount: i128, collateral: i128, size: u32, period: u64}, options?: MethodOptions) => Promise<AssembledTransaction<u32>>
@@ -139,6 +146,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAADZ2V0AAAAAAEAAAAAAAAAAmlkAAAAAAAEAAAAAQAAB9AAAAAGQ2lyY2xlAAA=",
         "AAAAAAAAAAAAAAAEam9pbgAAAAIAAAAAAAAAAmlkAAAAAAAEAAAAAAAAAAZtZW1iZXIAAAAAABMAAAAA",
         "AAAAAAAAAJlVcCB0byBgbGltaXRgIChtYXggNTApIGNpcmNsZXMgd2l0aCBpZCA+PSBgc3RhcnRgLCBvbGRlc3QgZmlyc3QuIElkcyBiZWdpbiBhdCAxLgpUaGUgVUkgZmlsdGVycyBieSBgc3RhdHVzYCAoZS5nLiBPcGVuKSBhbmQgcGFnZXMgYnkgcGFzc2luZyBsYXN0IGlkICsgMS4AAAAAAAAEbGlzdAAAAAIAAAAAAAAABXN0YXJ0AAAAAAAABAAAAAAAAAAFbGltaXQAAAAAAAAEAAAAAQAAA+oAAAPtAAAAAgAAAAQAAAfQAAAABkNpcmNsZQAA",
+        "AAAAAAAAAINXaGlsZSB0aGUgY2lyY2xlIGlzIHN0aWxsIE9wZW4sIGEgbWVtYmVyIGNhbiBsZWF2ZSBhbmQgZ2V0IHRoZWlyIGNvbGxhdGVyYWwgYmFjay4KSm9pbiBvcmRlciBvZiB0aGUgcmVtYWluaW5nIG1lbWJlcnMgaXMgcHJlc2VydmVkLgAAAAAFbGVhdmUAAAAAAAACAAAAAAAAAAJpZAAAAAAABAAAAAAAAAAGbWVtYmVyAAAAAAATAAAAAA==",
         "AAAAAAAAAAAAAAAGY3JlYXRlAAAAAAAGAAAAAAAAAAdjcmVhdG9yAAAAABMAAAAAAAAABXRva2VuAAAAAAAAEwAAAAAAAAAGYW1vdW50AAAAAAALAAAAAAAAAApjb2xsYXRlcmFsAAAAAAALAAAAAAAAAARzaXplAAAABAAAAAAAAAAGcGVyaW9kAAAAAAAGAAAAAQAAAAQ=",
         "AAAAAAAAAJ9BbnlvbmUgY2FuIGNhbGwgb25jZSBldmVyeW9uZSBoYXMgcGFpZCBvciB0aGUgcm91bmQgZGVhZGxpbmUgaGFzIHBhc3NlZC4KTWlzc2luZyBjb250cmlidXRpb25zIGFyZSBjb3ZlcmVkIGZyb20gdGhlIGRlZmF1bHRlcidzIGNvbGxhdGVyYWwgKGFzIGZhciBhcyBpdCBnb2VzKS4AAAAABnBheW91dAAAAAAAAQAAAAAAAAACaWQAAAAAAAQAAAABAAAAEw==",
         "AAAAAAAAAEZBZnRlciB0aGUgY2lyY2xlIGlzIERvbmUsIHJldHVybnMgd2hhdGV2ZXIgY29sbGF0ZXJhbCB3YXMgbm90IHNsYXNoZWQuAAAAAAAId2l0aGRyYXcAAAACAAAAAAAAAAJpZAAAAAAABAAAAAAAAAAGbWVtYmVyAAAAAAATAAAAAQAAAAs=",
@@ -150,6 +158,7 @@ export class Client extends ContractClient {
     get: this.txFromJSON<Circle>,
         join: this.txFromJSON<null>,
         list: this.txFromJSON<Array<readonly [u32, Circle]>>,
+        leave: this.txFromJSON<null>,
         create: this.txFromJSON<u32>,
         payout: this.txFromJSON<string>,
         withdraw: this.txFromJSON<i128>,

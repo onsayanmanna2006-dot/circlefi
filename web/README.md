@@ -32,7 +32,7 @@ Local currency comes from `lib/fx.ts` (Reflector FX oracle on testnet, falling b
 
 The contract is already deployed and wired in. To switch, set `NEXT_PUBLIC_MOCK=false` (locally in `.env.local`, on Vercel in the project's environment variables) and confirm these values with the contract owner:
 
-- [ ] **Contract ID** → `NEXT_PUBLIC_CONTRACT_ID` (currently `CB7XQH35NQTZT42XI6H46JBUHND2BOUCWAR47VFYA7TA4TKEUS5MMU75`)
+- [ ] **Contract ID** → `NEXT_PUBLIC_CONTRACT_ID` (currently `CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M`)
 - [ ] **Bindings**: if the contract interface changes, regenerate (`stellar contract bindings typescript … --output-dir packages/circlefi-client`) and copy `src/index.ts` into `web/lib/contract/bindings.ts` (drop its three `export * from` lines)
 - [ ] **RPC URL** → `NEXT_PUBLIC_RPC_URL` (default `https://soroban-testnet.stellar.org`) and `NEXT_PUBLIC_NETWORK_PASSPHRASE`
 - [ ] **Token address** (SAC of the USDC every new circle uses) → `NEXT_PUBLIC_TOKEN_ID` (currently the test token `CBJO6X65…J3QK`)
