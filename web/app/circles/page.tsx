@@ -63,7 +63,7 @@ export default function ExplorePage() {
             label: (
               <>
                 {s === "Done" ? "Complete" : s === "Active" ? "In progress" : s}
-                {data && <span className="tnum ml-1.5 opacity-60">{counts[s]}</span>}
+                <span className="tnum ml-1.5 opacity-60">{data ? counts[s] : "–"}</span>
               </>
             ),
           }))}

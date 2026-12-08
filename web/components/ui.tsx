@@ -15,7 +15,7 @@ const btn: Record<Variant, string> = {
 };
 
 export const buttonClass = (variant: Variant = "primary", size: "md" | "lg" = "md") =>
-  `inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[background,color,border,transform,box-shadow] duration-200 ease-[var(--ease-out-expo)] disabled:cursor-not-allowed ${
+  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-[background,color,border,transform,box-shadow] duration-200 ease-[var(--ease-out-expo)] disabled:cursor-not-allowed ${
     size === "lg" ? "h-13 px-7 text-[15px]" : "h-10 px-5 text-sm"
   } ${btn[variant]}`;
 
@@ -42,7 +42,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`shrink-0 whitespace-nowrap rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-4 text-sm"} ${
+            className={`shrink-0 whitespace-nowrap rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-3 text-sm sm:px-4"} ${
               on ? "bg-paper text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.7),0_2px_6px_-1px_rgb(0_0_0/0.6)]" : "text-paper-2 hover:text-paper"
             }`}
           >

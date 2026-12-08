@@ -10,18 +10,23 @@ import { useCurrency, useWallet } from "@/components/providers";
 import { Button, Field, Segmented } from "@/components/ui";
 import { circlefi, fullCover } from "@/lib/circlefi";
 import { MOCK } from "@/lib/config";
-import { CURRENCIES, CURRENCY_META, formatLocal, type Currency } from "@/lib/fx";
+import { CULTURE, CURRENCIES, formatLocal, type Currency } from "@/lib/fx";
 import { formatUnits, MONTH, spanLabel, toNumber, toUnits, WEEK } from "@/lib/format";
 import { useTx } from "@/lib/hooks";
+import { circleName, saveCircleName } from "@/lib/names";
 
 type Cover = "full" | "half" | "custom";
+const MIN_SIZE = 2;
+const MAX_SIZE = 12;
 
 export default function CreatePage() {
   const router = useRouter();
   const { address: me, connect } = useWallet();
   const { currency, setCurrency, quote } = useCurrency();
   const [amountText, setAmountText] = useState("100");
-  const [size, setSize] = useState(6);
+  const [name, setName] = useState("");
+  const [size, setSizeValue] = useState(6);
+  const [sizeText, setSizeText] = useState("6");
   const [period, setPeriod] = useState<"week" | "month">("week");
   const [cover, setCover] = useState<Cover>("full");
   const [customText, setCustomText] = useState("300");
@@ -29,20 +34,30 @@ export default function CreatePage() {
   const [createdId, setCreatedId] = useState<number | null>(null);
   const tx = useTx<unknown>();
 
-  const amount = toUnits(amountText);
-  const amountOk = amount !== null && amount > 0n && amount <= 1_000_000n * 10_000_000n;
+  const parsed = toUnits(amountText);
+  const amountOk = parsed !== null && parsed > 0n && parsed <= 1_000_000n * 10_000_000n;
+  const amount = amountOk ? parsed : null; // null until the input is valid; the preview shows nothing meanwhile
   const collateral = useMemo(() => {
     if (!amount) return null;
     if (cover === "full") return fullCover(amount, size);
     if (cover === "half") return fullCover(amount, size) / 2n;
     return toUnits(customText);
   }, [amount, cover, size, customText]);
-  const collateralOk = collateral !== null && collateral >= 0n;
-  const valid = amountOk && collateralOk;
+  const sizeNum = Number(sizeText);
+  const sizeOk = /^\d+$/.test(sizeText) && sizeNum >= MIN_SIZE && sizeNum <= MAX_SIZE;
+  const valid = amount !== null && collateral !== null && sizeOk;
 
   const potUnits = amount ? amount * BigInt(size) : 0n;
-  const coveredRounds = amount && collateral !== null && amount > 0n ? Number(collateral / amount) : 0;
+  const coveredRounds = amount && collateral !== null ? Number(collateral / amount) : 0;
   const seconds = period === "week" ? WEEK : MONTH;
+
+  const setSize = (n: number) => (setSizeValue(n), setSizeText(String(n)));
+  const onSizeText = (t: string) => {
+    setSizeText(t);
+    const n = Number(t);
+    if (/^\d+$/.test(t) && n >= MIN_SIZE && n <= MAX_SIZE) setSizeValue(n);
+  };
+  const clampSize = () => setSize(Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(Number(sizeText)) || size)));
 
   async function submit() {
     if (!valid || !amount || collateral === null) return;
@@ -54,6 +69,7 @@ export default function CreatePage() {
       const made = await tx.run((on) => circlefi.create(who, { amount, collateral, size, period: seconds }, on));
       if (!made.ok) return;
       id = Number(made.value);
+      saveCircleName(id, name);
       setCreatedId(id);
       tx.reset();
     }
@@ -78,6 +94,18 @@ export default function CreatePage() {
             void submit();
           }}
         >
+          <Field label="Circle name" htmlFor="name" hint="Optional, shown on this device">
+            <input
+              id="name"
+              value={name}
+              maxLength={40}
+              autoComplete="off"
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Family tanda"
+              className="h-12 w-full rounded-2xl border border-line-2 bg-ink-3 px-4 outline-none transition-colors placeholder:text-paper-3 focus:border-gold"
+            />
+          </Field>
+
           <Field label="Each member pays" htmlFor="amount" hint={amountOk ? `≈ ${formatLocal(toNumber(amount!), currency, quote)}` : undefined}>
             <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 shadow-[inset_0_2px_6px_rgb(0_0_0/0.45)] transition-colors focus-within:border-gold focus-within:shadow-[inset_0_2px_6px_rgb(0_0_0/0.45),0_0_0_4px_rgb(233_180_76/0.12)] ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
               <input
@@ -98,21 +126,32 @@ export default function CreatePage() {
             )}
           </Field>
 
-          <Field label="Members" hint="2 to 12, including you">
+          <Field label="Members" htmlFor="size" hint={`${MIN_SIZE} to ${MAX_SIZE}, including you`}>
             <div className="flex items-center gap-4">
-              <StepButton label="Fewer members" onClick={() => setSize((s) => Math.max(2, s - 1))} disabled={size <= 2}><Minus /></StepButton>
-              <output className="display tnum w-14 text-center text-5xl" aria-live="polite">{size}</output>
-              <StepButton label="More members" onClick={() => setSize((s) => Math.min(12, s + 1))} disabled={size >= 12}><Plus /></StepButton>
+              <StepButton label="Fewer members" onClick={() => setSize(Math.max(MIN_SIZE, size - 1))} disabled={size <= MIN_SIZE}><Minus /></StepButton>
+              <input
+                id="size"
+                inputMode="numeric"
+                autoComplete="off"
+                value={sizeText}
+                onChange={(e) => onSizeText(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                onBlur={clampSize}
+                aria-invalid={!sizeOk}
+                aria-describedby="size-err"
+                className={`display tnum w-16 rounded-xl border bg-transparent py-1 text-center text-5xl outline-none focus:border-gold ${sizeOk ? "border-transparent" : "border-coral"}`}
+              />
+              <StepButton label="More members" onClick={() => setSize(Math.min(MAX_SIZE, size + 1))} disabled={size >= MAX_SIZE}><Plus /></StepButton>
               <input
                 type="range"
-                min={2}
-                max={12}
+                min={MIN_SIZE}
+                max={MAX_SIZE}
                 value={size}
                 onChange={(e) => setSize(+e.target.value)}
                 aria-label="Members"
                 className="ml-2 hidden flex-1 accent-[var(--color-gold)] sm:block"
               />
             </div>
+            {!sizeOk && sizeText && <p id="size-err" role="alert" className="text-sm text-coral">{MIN_SIZE} to {MAX_SIZE} members</p>}
           </Field>
 
           <Field label="A round lasts">
@@ -148,8 +187,10 @@ export default function CreatePage() {
               </div>
             ) : (
               <p className="tnum text-sm text-paper-2">
-                {collateral !== null ? `${formatUnits(collateral)} USDC` : "–"}
-                {cover === "full" ? " = amount × members, so every missed round is covered." : " covers about half the rounds a member could miss."}
+                {collateral !== null && `${formatUnits(collateral)} USDC = `}
+                {cover === "full"
+                  ? `${collateral !== null ? "amount" : "Amount"} × members, so every missed round is covered.`
+                  : `${collateral !== null ? "half of amount" : "Half of amount"} × members; covers about half the rounds a member could miss.`}
               </p>
             )}
           </Field>
@@ -161,12 +202,12 @@ export default function CreatePage() {
                 : me ? "Create circle and take seat 1" : MOCK ? "Use demo wallet and create" : "Connect Freighter and create"}
             </Button>
             <p className="mt-3 text-sm text-paper-2">
-              Two approvals: one creates the circle, the second takes your seat and locks your {collateral !== null ? formatUnits(collateral) : ""} USDC collateral.
+              Two approvals: one creates the circle, the second takes your seat and locks {collateral !== null ? `your ${formatUnits(collateral)} USDC` : "your"} collateral.
             </p>
             <TxProgress status={tx.status} hash={tx.hash} error={tx.error} onRetry={() => (tx.reset(), void submit())} />
             {createdId !== null && (tx.status === "failed" || tx.status === "cancelled") && (
               <p className="mt-3 text-sm text-paper-2">
-                Circle #{createdId} was created; only taking your seat failed. Try again, or{" "}
+                {circleName(createdId)} was created; only taking your seat failed. Try again, or{" "}
                 <a className="text-paper underline underline-offset-4" href={`/circle/${createdId}`}>open the circle</a> and join from there.
               </p>
             )}
@@ -179,6 +220,8 @@ export default function CreatePage() {
           amount={amount}
           seconds={seconds}
           coveredRounds={coveredRounds}
+          cover={cover}
+          collateral={collateral}
           currency={currency}
           setCurrency={setCurrency}
         />
@@ -200,8 +243,8 @@ function StepButton({ label, children, ...p }: React.ComponentProps<"button"> & 
   );
 }
 
-function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, setCurrency }: {
-  size: number; potUnits: bigint; amount: bigint | null; seconds: number; coveredRounds: number;
+function Preview({ size, potUnits, amount, seconds, coveredRounds, cover, collateral, currency, setCurrency }: {
+  size: number; potUnits: bigint; amount: bigint | null; seconds: number; coveredRounds: number; cover: Cover; collateral: bigint | null;
   currency: Currency; setCurrency: (c: Currency) => void;
 }) {
   const { quote } = useCurrency();
@@ -257,9 +300,15 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, set
               <span className="text-paper-2">USDC</span>
             </dd>
             <dd className="mt-1 text-paper-2">
-              ≈ <span className="tnum text-paper">{formatLocal(pot, currency, quote)}</span>
-              <span className="text-paper-3"> in {CURRENCY_META[currency].culture}</span>
-              {quote.source === "fallback" && <span className="text-xs text-paper-3"> (indicative rate)</span>}
+              {amount ? (
+                <>
+                  ≈ <span className="tnum text-paper">{formatLocal(pot, currency, quote)}</span>
+                  <span className="text-paper-3"> in {CULTURE[currency]}</span>
+                  {quote.source === "fallback" && <span className="text-xs text-paper-3"> (indicative rate)</span>}
+                </>
+              ) : (
+                "–"
+              )}
             </dd>
           </div>
           <div>
@@ -274,18 +323,22 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, currency, set
           </div>
         </dl>
 
-        <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
-          <Shield className="mt-0.5 shrink-0 text-gold" />
-          <p className="text-paper-2">
-            {covered >= size ? (
-              <>Collateral covers <span className="text-paper">every</span> round a member could miss, so each pot is paid in full.</>
-            ) : covered > 0 ? (
-              <>Collateral covers <span className="text-paper">{covered} missed {covered === 1 ? "round" : "rounds"}</span> per member. Past that, a pot can come up short.</>
-            ) : (
-              <>No collateral: a member who skips makes that round’s pot smaller.</>
-            )}
-          </p>
-        </div>
+        {collateral !== null && (
+          <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
+            <Shield className="mt-0.5 shrink-0 text-gold" />
+            <p className="text-paper-2">
+              {collateral === 0n ? (
+                <>No collateral: a member who skips makes that round’s pot smaller.</>
+              ) : covered >= size ? (
+                <>Collateral covers <span className="text-paper">every</span> round a member could miss, so each pot is paid in full.</>
+              ) : covered > 0 ? (
+                <>{cover === "half" ? "Half cover: " : ""}Collateral covers <span className="text-paper">{covered} missed {covered === 1 ? "round" : "rounds"}</span> per member. Past that, a pot can come up short.</>
+              ) : (
+                <>Collateral is less than one round, so a skipped round can leave a pot short.</>
+              )}
+            </p>
+          </div>
+        )}
       </div>
     </aside>
   );

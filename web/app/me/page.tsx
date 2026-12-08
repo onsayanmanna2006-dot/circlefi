@@ -9,6 +9,7 @@ import { hasPaid, isMember, receiver } from "@/lib/circlefi";
 import { MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, relativeDate, toNumber } from "@/lib/format";
+import { circleName } from "@/lib/names";
 import { useCircles, useNow } from "@/lib/hooks";
 
 export default function MePage() {
@@ -70,7 +71,7 @@ export default function MePage() {
                     <span className="text-paper-2">USDC</span>
                   </p>
                   <p className="mt-1 text-paper-2">
-                    to <Link href={`/circle/${next.id}`} className="text-paper underline underline-offset-4">Circle #{next.id}</Link>, due {relativeDate(next.deadline)}
+                    to <Link href={`/circle/${next.id}`} className="text-paper underline underline-offset-4">{circleName(next.id)}</Link>, due {relativeDate(next.deadline)}
                   </p>
                   <LinkButton href={`/circle/${next.id}`} className="mt-5">Pay round {next.round + 1}</LinkButton>
                 </>
@@ -88,12 +89,12 @@ export default function MePage() {
               {incoming.length ? (
                 <>
                   <p className="display tnum mt-2 text-5xl text-gold-2">{formatUnits(incoming.reduce((s, c) => s + c.amount * BigInt(c.size), 0n))}</p>
-                  <p className="mt-1 text-sm text-paper-2">USDC: you receive this round’s pot in Circle #{incoming[0].id}</p>
+                  <p className="mt-1 text-sm text-paper-2">USDC: you receive this round’s pot in {circleName(incoming[0].id)}</p>
                 </>
               ) : withdrawable.length ? (
                 <>
                   <p className="display tnum mt-2 text-5xl">{formatUnits(withdrawable.reduce((s, c) => s + (c.locked[me] ?? 0n), 0n))}</p>
-                  <p className="mt-1 text-sm text-paper-2">USDC collateral ready to withdraw from Circle #{withdrawable[0].id}</p>
+                  <p className="mt-1 text-sm text-paper-2">USDC collateral ready to withdraw from {circleName(withdrawable[0].id)}</p>
                 </>
               ) : (
                 <p className="mt-2 text-paper-2">Your pot arrives on your seat’s round.</p>
@@ -103,7 +104,7 @@ export default function MePage() {
 
           {due.length > 1 && (
             <p className="mt-4 text-sm text-paper-2">
-              Also due: {due.slice(1).map((c) => `Circle #${c.id} ${relativeDate(c.deadline)}`).join(", ")}.
+              Also due: {due.slice(1).map((c) => `${circleName(c.id)} ${relativeDate(c.deadline)}`).join(", ")}.
             </p>
           )}
 

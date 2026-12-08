@@ -24,3 +24,21 @@ export function hueFor(address: string): number {
   const hues = [18, 150, 175, 200, 215, 265, 300, 330, 95, 120];
   return hues[h % hues.length];
 }
+
+// The contract has no name field, so an optional circle name lives in this browser only (set on Create).
+const NAMES_KEY = "circlefi:circle-names";
+const readNames = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(NAMES_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+};
+
+/** The name given at creation on this device, else "Circle #n". */
+export const circleName = (id: number): string => (typeof window === "undefined" ? "" : readNames()[id]) || `Circle #${id}`;
+
+export function saveCircleName(id: number, name: string) {
+  const n = name.trim().slice(0, 40);
+  if (n) localStorage.setItem(NAMES_KEY, JSON.stringify({ ...readNames(), [id]: n }));
+}

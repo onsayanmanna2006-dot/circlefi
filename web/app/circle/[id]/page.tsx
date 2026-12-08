@@ -14,7 +14,7 @@ import { accountUrl, MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber } from "@/lib/format";
 import { useCircle, useNow, usePayouts, useTx } from "@/lib/hooks";
-import { displayName } from "@/lib/names";
+import { circleName, displayName } from "@/lib/names";
 import type { Circle } from "@/lib/types";
 
 export default function CirclePage() {
@@ -44,7 +44,7 @@ export default function CirclePage() {
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="display text-5xl sm:text-6xl">Circle #{c.id}</h1>
+            <h1 className="display text-5xl sm:text-6xl">{circleName(c.id)}</h1>
             <StatusChip status={c.status} />
           </div>
           <p className="mt-3 text-paper-2">{terms(c)}</p>

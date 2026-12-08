@@ -4,6 +4,7 @@ import Link from "next/link";
 import { hasPaid, isMember, pot, seatsLeft } from "@/lib/circlefi";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodLabel, relativeDate, toNumber } from "@/lib/format";
+import { circleName } from "@/lib/names";
 import type { Circle } from "@/lib/types";
 import { StatusChip } from "./circle-parts";
 import { Tilt } from "./depth";
@@ -59,7 +60,7 @@ export function CircleCard({ c, me }: { c: Circle; me: string | null }) {
         <MiniRing c={c} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="display text-2xl">Circle #{c.id}</span>
+            <span className="display text-2xl">{circleName(c.id)}</span>
             {mine && <span className="rounded-full bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink">You’re in</span>}
           </div>
           <p className="mt-1 text-sm text-paper-2">{detail}</p>

@@ -3,14 +3,10 @@
 export type Currency = "INR" | "TRY" | "CLP";
 export const CURRENCIES: Currency[] = ["INR", "TRY", "CLP"];
 
-export const CURRENCY_META: Record<Currency, { symbol: string; locale: string; culture: string }> = {
-  INR: { symbol: "₹", locale: "en-IN", culture: "India" },
-  TRY: { symbol: "₺", locale: "tr-TR", culture: "Türkiye" },
-  CLP: { symbol: "$", locale: "es-CL", culture: "Chile" },
-};
+export const CULTURE: Record<Currency, string> = { INR: "India", TRY: "Türkiye", CLP: "Chile" };
 
-/** Snapshot of Reflector's mainnet FX feed on 2026-12-06; used only when the oracle cannot be read. */
-const FALLBACK: Record<Currency, number> = { INR: 92.99, TRY: 50.99, CLP: 1032.0 };
+/** INDICATIVE local units per USD: a snapshot of Reflector's mainnet FX feed on 2026-12-06, used only when the oracle cannot be read. */
+export const INDICATIVE_RATES: Record<Currency, number> = { INR: 92.99, TRY: 50.99, CLP: 1032.0 };
 
 export interface Quote {
   perUsd: number;
@@ -47,16 +43,20 @@ export function quote(code: Currency): Promise<Quote> {
     cache.set(
       code,
       fromOracle(code)
-        .then((perUsd) => (perUsd ? { perUsd, source: "reflector" as const } : { perUsd: FALLBACK[code], source: "fallback" as const }))
-        .catch(() => ({ perUsd: FALLBACK[code], source: "fallback" as const })),
+        .then((perUsd) => (perUsd ? { perUsd, source: "reflector" as const } : { perUsd: INDICATIVE_RATES[code], source: "fallback" as const }))
+        .catch(() => ({ perUsd: INDICATIVE_RATES[code], source: "fallback" as const })),
     );
   }
   return cache.get(code)!;
 }
 
-export const fallbackQuote = (code: Currency): Quote => ({ perUsd: FALLBACK[code], source: "fallback" });
+export const fallbackQuote = (code: Currency): Quote => ({ perUsd: INDICATIVE_RATES[code], source: "fallback" });
 
-export function formatLocal(usd: number, code: Currency, q: Quote): string {
-  const { symbol, locale } = CURRENCY_META[code];
-  return `${symbol}${Math.round(usd * q.perUsd).toLocaleString(locale)}`;
+/** "CLP 103,200", "TRY 5,099", "INR 9,299": ISO code, never a bare "$" or "₺", whole units. */
+export function formatMoney(amount: number, currency: string): string {
+  return new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code", maximumFractionDigits: 0 })
+    .format(amount)
+    .replace(/\u00a0/g, " ");
 }
+
+export const formatLocal = (usd: number, code: Currency, q: Quote) => formatMoney(usd * q.perUsd, code);

@@ -18,13 +18,17 @@ const NAV = [
 
 export function Header() {
   const path = usePathname();
+  // One <nav> for every breakpoint: inline beside the logo from md up, a full-width second row below.
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5 sm:px-8">
-        <Link href="/" aria-label="CircleFi home" className="rounded-md">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center px-5 sm:px-8 md:gap-6">
+        <Link href="/" aria-label="CircleFi home" className="flex h-16 items-center rounded-md">
           <Wordmark />
         </Link>
-        <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+        <nav
+          aria-label="Main"
+          className="order-last -mx-5 flex w-[calc(100%+2.5rem)] border-t border-line sm:-mx-8 sm:w-[calc(100%+4rem)] md:order-none md:mx-0 md:w-auto md:items-center md:gap-1 md:border-0"
+        >
           {NAV.map((n) => {
             const on = path === n.href || (n.href === "/circles" && path.startsWith("/circle/"));
             return (
@@ -32,7 +36,7 @@ export function Header() {
                 key={n.href}
                 href={n.href}
                 aria-current={on ? "page" : undefined}
-                className={`rounded-full px-3.5 py-2 text-sm transition-colors ${on ? "text-paper" : "text-paper-2 hover:text-paper"}`}
+                className={`flex-1 py-2.5 text-center text-[13px] transition-colors md:flex-none md:rounded-full md:px-3.5 md:py-2 md:text-sm ${on ? "text-paper" : "text-paper-2 hover:text-paper"}`}
               >
                 {n.label}
               </Link>
@@ -43,18 +47,6 @@ export function Header() {
           <WalletButton />
         </div>
       </div>
-      <nav aria-label="Main" className="flex border-t border-line md:hidden">
-        {NAV.map((n) => (
-          <Link
-            key={n.href}
-            href={n.href}
-            aria-current={path === n.href ? "page" : undefined}
-            className={`flex-1 py-2.5 text-center text-[13px] ${path === n.href ? "text-paper" : "text-paper-2"}`}
-          >
-            {n.label}
-          </Link>
-        ))}
-      </nav>
     </header>
   );
 }

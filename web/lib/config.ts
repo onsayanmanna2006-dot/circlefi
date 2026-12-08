@@ -12,3 +12,5 @@ export const EXPLORER = "https://stellar.expert/explorer/testnet";
 export const txUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;
 export const accountUrl = (address: string) => `${EXPLORER}/account/${address}`;
 export const contractUrl = (id: string) => `${EXPLORER}/contract/${id}`;
+
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://circlefi-lyart.vercel.app";
