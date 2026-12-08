@@ -1,5 +1,7 @@
 # CircleFi
 
+**Live site: https://circlefi-lyart.vercel.app**
+
 **A rotating savings circle on Stellar.** Friends pool USDC every round; each round the whole pot goes to one member, in join order. Collateral makes it trust-minimised: a missed contribution is paid from the defaulter's locked collateral.
 
 Built for the *Build Your Bridge* hackathon (Stellar / Rise In, DeFi & Savings track).
@@ -116,6 +118,7 @@ cp .env.example .env                # public ids only
 |---|---|
 | CircleFi contract | `CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M` |
 | tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
+| Website | https://circlefi-lyart.vercel.app |
 | Explorer | https://lab.stellar.org/r/testnet/contract/CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M |
 
 Testnet is reset periodically; redeploy and rerun `scripts/seed.sh` after a reset, then update `.env.example`.
