@@ -1,0 +1,108 @@
+"use client";
+
+import Link from "next/link";
+import type { ComponentProps, ReactNode } from "react";
+import { Alert } from "./icons";
+
+type Variant = "primary" | "secondary" | "ghost";
+
+const btn: Record<Variant, string> = {
+  primary:
+    "bg-gold text-ink shadow-[0_8px_24px_-10px_rgb(233_180_76/0.65)] hover:bg-gold-2 active:translate-y-px disabled:bg-ink-3 disabled:text-paper-3 disabled:shadow-none",
+  secondary: "border border-line-2 text-paper hover:border-paper-3 hover:bg-ink-2 disabled:text-paper-3",
+  ghost: "text-paper-2 hover:text-paper hover:bg-ink-2 disabled:text-paper-3",
+};
+
+export const buttonClass = (variant: Variant = "primary", size: "md" | "lg" = "md") =>
+  `inline-flex items-center justify-center gap-2 rounded-full font-medium transition-[background,color,border,transform] duration-200 disabled:cursor-not-allowed ${
+    size === "lg" ? "h-13 px-7 text-[15px]" : "h-10 px-5 text-sm"
+  } ${btn[variant]}`;
+
+export function Button({ variant = "primary", size = "md", className = "", ...p }: ComponentProps<"button"> & { variant?: Variant; size?: "md" | "lg" }) {
+  return <button {...p} className={`${buttonClass(variant, size)} ${className}`} />;
+}
+
+export function LinkButton({ variant = "primary", size = "md", className = "", ...p }: ComponentProps<typeof Link> & { variant?: Variant; size?: "md" | "lg" }) {
+  return <Link {...p} className={`${buttonClass(variant, size)} ${className}`} />;
+}
+
+/** Pill segmented control (radio group). */
+export function Segmented<T extends string>({ value, options, onChange, label, size = "md" }: {
+  value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; size?: "sm" | "md";
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full border border-line bg-ink-2 p-1">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={`rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-4 text-sm"} ${
+              on ? "bg-paper text-ink" : "text-paper-2 hover:text-paper"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export const Skeleton = ({ className = "" }: { className?: string }) => <div aria-hidden className={`skeleton ${className}`} />;
+
+export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-start gap-4 rounded-2xl border border-coral/30 bg-coral/[0.06] p-6">
+      <div className="flex items-center gap-2 text-coral">
+        <Alert />
+        <span className="font-medium">Something went wrong</span>
+      </div>
+      <p className="max-w-prose text-paper-2">{message}</p>
+      {onRetry && <Button variant="secondary" onClick={onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed border-line-2 px-6 py-16 text-center">
+      <EmptyRing />
+      <h3 className="display text-3xl">{title}</h3>
+      {children && <p className="max-w-md text-paper-2">{children}</p>}
+      {action}
+    </div>
+  );
+}
+
+/** Six empty seats around a table: the empty state's one picture. */
+function EmptyRing() {
+  return (
+    <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden>
+      <circle cx="36" cy="36" r="24" fill="none" stroke="var(--color-line-2)" />
+      {Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        return <circle key={i} cx={36 + 24 * Math.cos(a)} cy={36 + 24 * Math.sin(a)} r="5" fill="var(--color-ink)" stroke="var(--color-paper-3)" strokeDasharray="2 2" />;
+      })}
+      <circle cx="36" cy="36" r="5" fill="var(--color-gold)" opacity=".8" />
+    </svg>
+  );
+}
+
+export function Field({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-baseline justify-between gap-4">
+        <label htmlFor={htmlFor} className="text-sm font-medium text-paper">{label}</label>
+        {hint && <span className="text-xs text-paper-3">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export const Divider = () => <hr className="border-line" />;

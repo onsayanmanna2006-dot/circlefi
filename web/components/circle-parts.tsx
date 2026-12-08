@@ -1,0 +1,234 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { useState } from "react";
+import { pot, receiver } from "@/lib/circlefi";
+import { MOCK, txUrl } from "@/lib/config";
+import { formatLocal } from "@/lib/fx";
+import { formatUnits, periodLabel, splitDuration, toNumber } from "@/lib/format";
+import { displayName, hueFor, initials } from "@/lib/names";
+import type { Circle, Status, TxStatus } from "@/lib/types";
+import { CountUp } from "./brand";
+import { ArrowUpRight, Check, Copy, Spinner } from "./icons";
+import { useCurrency } from "./providers";
+import { RingStage, type Seat } from "./ring";
+
+/** The circle as a ring: who receives, who paid, whose collateral was used. */
+export function CircleRing({ c, me }: { c: Circle; me: string | null }) {
+  const { currency, quote } = useCurrency();
+  const rcv = receiver(c);
+  const seats: Seat[] = Array.from({ length: c.size }, (_, i) => {
+    const m = c.members[i];
+    if (!m) return { key: `empty-${i}`, name: "Open", mark: "", hue: 0, state: "empty" };
+    const paid = c.paid.includes(m);
+    return {
+      key: m,
+      name: displayName(m, me),
+      mark: initials(m, me) === "You" ? "You" : initials(m, me).charAt(0).toUpperCase(),
+      hue: hueFor(m),
+      me: m === me,
+      state: c.status === "Active" ? (paid ? "paid" : "unpaid") : "idle",
+      receiver: m === rcv,
+      received: c.status === "Done" || i < c.round,
+      defaulted: c.defaulted.includes(m),
+    };
+  });
+
+  const collected = BigInt(c.paid.length) * c.amount;
+  const summary =
+    c.status === "Open"
+      ? `${c.members.length} of ${c.size} seats filled.`
+      : c.status === "Active"
+        ? `Round ${c.round + 1} of ${c.size}. ${c.paid.length} of ${c.size} members paid. ${rcv ? displayName(rcv, me) : ""} receives the pot.`
+        : `All ${c.size} rounds paid out.`;
+
+  return (
+    <RingStage
+      seats={seats}
+      label={summary}
+      center={
+        c.status === "Open" ? (
+          <>
+            <span className="text-[11px] font-medium text-paper-2 sm:text-xs">Seats filled</span>
+            <span className="display tnum my-0.5 text-[34px] leading-none sm:my-1 sm:text-6xl">
+              {c.members.length}<span className="text-paper-3">/{c.size}</span>
+            </span>
+            <span className="text-[11px] text-paper-2 sm:text-xs">{formatUnits(pot(c))} USDC pot</span>
+          </>
+        ) : c.status === "Active" ? (
+          <>
+            <span className="text-[11px] font-medium text-paper-2 sm:text-xs">Round {c.round + 1} of {c.size}</span>
+            <span className="display my-0.5 text-[34px] leading-none text-gold-2 sm:my-1 sm:text-6xl">
+              <CountUp value={toNumber(collected)} />
+            </span>
+            <span className="text-[11px] text-paper-2 sm:text-xs">of {formatUnits(pot(c))} USDC</span>
+            <span className="mt-0.5 hidden text-xs text-paper-3 sm:block">≈ {formatLocal(toNumber(collected), currency, quote)}</span>
+          </>
+        ) : (
+          <>
+            <span className="text-[11px] font-medium text-paper-2 sm:text-xs">Complete</span>
+            <span className="display my-0.5 text-[34px] leading-none text-gold-2 sm:my-1 sm:text-6xl">{c.size}</span>
+            <span className="text-[11px] text-paper-2 sm:text-xs">pots paid out</span>
+          </>
+        )
+      }
+    />
+  );
+}
+
+/** Live countdown to the round deadline, in big serif numerals. */
+export function Countdown({ deadline, now }: { deadline: number; now: number }) {
+  const left = deadline * 1000 - now;
+  const { days, hours, minutes, seconds } = splitDuration(left);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (left <= 0) return <p className="display text-4xl text-coral sm:text-5xl">Deadline passed</p>;
+  const parts = [
+    ...(days > 0 ? [{ v: String(days), u: days === 1 ? "day" : "days" }] : []),
+    { v: pad(hours), u: "hrs" },
+    { v: pad(minutes), u: "min" },
+    { v: pad(seconds), u: "sec" },
+  ];
+  return (
+    <p className="flex items-end gap-3 sm:gap-4" aria-live="off">
+      {parts.map((p) => (
+        <span key={p.u} className="flex flex-col">
+          <span className="display tnum text-[44px] leading-none sm:text-[56px]">{p.v}</span>
+          <span className="mt-1.5 text-xs text-paper-3">{p.u}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** One segment per member: verdigris when paid. */
+export function PotProgress({ c, me }: { c: Circle; me: string | null }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-sm">
+        <span className="text-paper-2">
+          <span className="tnum font-medium text-paper">{c.paid.length}</span> of {c.size} paid
+        </span>
+        <span className="tnum text-paper-2">
+          {formatUnits(BigInt(c.paid.length) * c.amount)} / {formatUnits(pot(c))} USDC
+        </span>
+      </div>
+      <div className="mt-3 flex gap-1" role="img" aria-label={`${c.paid.length} of ${c.size} members paid this round`}>
+        {c.members.map((m) => {
+          const paid = c.paid.includes(m);
+          return (
+            <motion.span
+              key={m}
+              title={`${displayName(m, me)}: ${paid ? "paid" : "not paid yet"}`}
+              className="h-2.5 flex-1 rounded-full"
+              initial={false}
+              animate={{ backgroundColor: paid ? "var(--color-verdigris)" : "var(--color-ink-3)" }}
+              transition={{ duration: 0.5 }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function StatusChip({ status }: { status: Status }) {
+  const style = {
+    Open: "border-verdigris/40 text-verdigris",
+    Active: "border-gold/40 text-gold",
+    Done: "border-line-2 text-paper-2",
+  }[status];
+  const text = { Open: "Open to join", Active: "In progress", Done: "Complete" }[status];
+  return <span className={`inline-flex h-7 items-center rounded-full border px-3 text-xs font-medium ${style}`}>{text}</span>;
+}
+
+export const terms = (c: Circle) =>
+  `${formatUnits(c.amount)} USDC ${periodLabel(c.period)} · ${c.size} members · ${formatUnits(c.collateral)} USDC collateral`;
+
+/** signing -> submitting -> confirmed / failed, with the explorer link when done. */
+export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus; hash: string | null; error: string | null; onRetry?: () => void }) {
+  if (status === "idle") return null;
+  const steps: { key: TxStatus; label: string }[] = [
+    { key: "signing", label: MOCK ? "Approve in demo wallet" : "Approve in Freighter" },
+    { key: "submitting", label: "Submitting to Stellar" },
+    { key: "confirmed", label: "Confirmed" },
+  ];
+  const order = ["signing", "submitting", "confirmed"];
+  const at = order.indexOf(status);
+  return (
+    <AnimatePresence>
+      <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="overflow-hidden" aria-live="polite">
+        {status === "failed" ? (
+          <div role="alert" className="mt-4 rounded-2xl border border-coral/30 bg-coral/[0.06] p-4 text-sm">
+            <p className="font-medium text-coral">Transaction failed</p>
+            <p className="mt-1 text-paper-2">{error}</p>
+            {onRetry && (
+              <button onClick={onRetry} className="mt-3 font-medium text-paper underline underline-offset-4 hover:text-gold">
+                Try again
+              </button>
+            )}
+          </div>
+        ) : (
+          <ol className="mt-4 space-y-2.5 text-sm">
+            {steps.map((s, i) => {
+              const done = i < at || status === "confirmed";
+              const current = i === at && status !== "confirmed";
+              return (
+                <li key={s.key} className={`flex items-center gap-3 ${done ? "text-paper" : current ? "text-paper" : "text-paper-3"}`}>
+                  <span className={`flex h-5 w-5 items-center justify-center rounded-full ${done ? "bg-verdigris text-ink" : "border border-line-2"}`}>
+                    {done ? <Check width={12} height={12} strokeWidth={2.4} /> : current ? <Spinner width={12} height={12} className="text-gold" /> : null}
+                  </span>
+                  {s.label}
+                  {s.key === "confirmed" && status === "confirmed" && hash && <TxLink hash={hash} className="ml-auto" />}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+export function TxLink({ hash, className = "" }: { hash?: string; className?: string }) {
+  if (!hash) return <span className={`text-xs text-paper-3 ${className}`}>tx outside RPC history</span>;
+  if (MOCK)
+    return (
+      <span className={`tnum text-xs text-paper-3 ${className}`} title="Simulated transaction in demo mode">
+        {hash.slice(0, 6)}…{hash.slice(-4)} · demo
+      </span>
+    );
+  return (
+    <a href={txUrl(hash)} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs text-verdigris hover:underline ${className}`}>
+      <span className="tnum">{hash.slice(0, 6)}…{hash.slice(-4)}</span>
+      <ArrowUpRight width={13} height={13} />
+      <span className="sr-only">View on stellar.expert</span>
+    </a>
+  );
+}
+
+export function ShareButton({ id }: { id: number }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const url = `${location.origin}/circle/${id}`;
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: `Join CircleFi circle #${id}`, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      /* share sheet dismissed */
+    }
+  };
+  return (
+    <button
+      onClick={share}
+      className="inline-flex h-10 items-center gap-2 rounded-full border border-line-2 px-4 text-sm font-medium transition-colors hover:bg-ink-2"
+    >
+      {copied ? <Check className="text-verdigris" /> : <Copy />}
+      <span aria-live="polite">{copied ? "Invite link copied" : "Share invite link"}</span>
+    </button>
+  );
+}

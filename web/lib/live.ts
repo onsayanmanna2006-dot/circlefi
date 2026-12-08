@@ -1,0 +1,122 @@
+// Live mode: the deployed CircleFi contract on Stellar testnet, through the generated bindings.
+import { nativeToScVal, rpc, scValToNative } from "@stellar/stellar-sdk";
+import type { AssembledTransaction } from "@stellar/stellar-sdk/contract";
+import type { CircleFiImpl } from "./circlefi";
+import { CircleFiError } from "./circlefi";
+import { NETWORK } from "./config";
+import { Client, type Circle as RawCircle } from "./contract/bindings";
+import type { Circle, OnStatus, Payout, TxResult } from "./types";
+import { signWithFreighter } from "./wallet";
+
+if (!NETWORK.contractId) console.warn("NEXT_PUBLIC_CONTRACT_ID is not set; live mode cannot reach the contract.");
+
+const opts = { contractId: NETWORK.contractId, networkPassphrase: NETWORK.passphrase, rpcUrl: NETWORK.rpcUrl };
+const reader = new Client(opts);
+const server = new rpc.Server(NETWORK.rpcUrl);
+
+function toMap(m: unknown): Record<string, bigint> {
+  if (m instanceof Map) return Object.fromEntries([...m].map(([k, v]) => [String(k), BigInt(v)]));
+  if (Array.isArray(m)) return Object.fromEntries(m.map(([k, v]) => [String(k), BigInt(v)]));
+  return Object.fromEntries(Object.entries((m ?? {}) as Record<string, bigint>).map(([k, v]) => [k, BigInt(v)]));
+}
+
+function normalise(id: number, c: RawCircle): Circle {
+  return {
+    id,
+    token: c.token,
+    amount: BigInt(c.amount),
+    collateral: BigInt(c.collateral),
+    size: Number(c.size),
+    period: Number(c.period),
+    status: c.status.tag,
+    round: Number(c.round),
+    deadline: Number(c.deadline),
+    members: [...c.members],
+    locked: toMap(c.locked),
+    paid: [...c.paid],
+    defaulted: [...c.defaulted],
+  };
+}
+
+/** Simulate, ask Freighter to sign, submit, and wait for the ledger. */
+async function send<T>(source: string, on: OnStatus, build: (c: Client) => Promise<AssembledTransaction<T>>): Promise<TxResult<T>> {
+  const client = new Client({ ...opts, publicKey: source, signTransaction: signWithFreighter });
+  on("signing");
+  const tx = await build(client); // simulation; contract errors surface here
+  await tx.sign();
+  on("submitting");
+  const sent = await tx.send();
+  const hash = sent.sendTransactionResponse?.hash ?? "";
+  if (sent.getTransactionResponse?.status !== rpc.Api.GetTransactionStatus.SUCCESS)
+    throw new CircleFiError("The network rejected this transaction. Nothing was charged except the fee.");
+  on("confirmed");
+  return { hash, value: sent.result };
+}
+
+async function payoutEvents(id: number): Promise<Payout[]> {
+  const topics = [[
+    nativeToScVal("payout", { type: "symbol" }).toXDR("base64"),
+    nativeToScVal(id, { type: "u32" }).toXDR("base64"),
+    "*",
+  ]];
+  const latest = (await server.getLatestLedger()).sequence;
+  // Testnet RPC keeps roughly a week of events; try that window, then a smaller one.
+  for (const back of [120_000, 17_000]) {
+    try {
+      const res = await server.getEvents({
+        startLedger: Math.max(1, latest - back),
+        filters: [{ type: "contract", contractIds: [NETWORK.contractId], topics }],
+        limit: 200,
+      });
+      return res.events.map((e) => {
+        const [winner, amount] = scValToNative(e.value) as [string, bigint];
+        return {
+          round: Number(scValToNative(e.topic[2])),
+          winner,
+          amount: BigInt(amount),
+          txHash: e.txHash,
+          at: Math.floor(new Date(e.ledgerClosedAt).getTime() / 1000),
+        };
+      });
+    } catch {
+      /* window older than retention: retry smaller */
+    }
+  }
+  return [];
+}
+
+export const liveImpl: CircleFiImpl = {
+  async list() {
+    const out: Circle[] = [];
+    for (let start = 1; ; ) {
+      const page = (await reader.list({ start, limit: 50 })).result;
+      for (const [id, c] of page) out.push(normalise(Number(id), c));
+      if (page.length < 50) break;
+      start = Number(page[page.length - 1][0]) + 1;
+    }
+    return out.sort((a, b) => b.id - a.id);
+  },
+  async get(id) {
+    try {
+      return normalise(id, (await reader.get({ id })).result);
+    } catch (e) {
+      if (/#1\)/.test(String(e))) throw new CircleFiError("This circle does not exist.");
+      throw e;
+    }
+  },
+  async payouts(c) {
+    const found = new Map((await payoutEvents(c.id).catch(() => [])).map((p) => [p.round, p]));
+    // Rounds older than event retention are still known from state: members[r] received round r.
+    return Array.from({ length: c.round }, (_, r) =>
+      found.get(r) ?? { round: r, winner: c.members[r], amount: c.amount * BigInt(c.size) },
+    ).reverse();
+  },
+  create: (creator, p, on) =>
+    send(creator, on, (c) =>
+      c.create({ creator, token: NETWORK.tokenId, amount: p.amount, collateral: p.collateral, size: p.size, period: BigInt(p.period) }),
+    ).then((r) => ({ ...r, value: Number(r.value) })),
+  join: (id, member, on) => send(member, on, (c) => c.join({ id, member })).then((r) => ({ ...r, value: undefined })),
+  contribute: (id, member, on) => send(member, on, (c) => c.contribute({ id, member })).then((r) => ({ ...r, value: undefined })),
+  payout: (id, caller, on) => send(caller, on, (c) => c.payout({ id })),
+  withdraw: (id, member, on) => send(member, on, (c) => c.withdraw({ id, member })).then((r) => ({ ...r, value: BigInt(r.value) })),
+};
