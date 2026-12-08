@@ -106,9 +106,9 @@ cp .env.example .env                # public ids only
 
 | | |
 |---|---|
-| CircleFi contract | `CB7XQH35NQTZT42XI6H46JBUHND2BOUCWAR47VFYA7TA4TKEUS5MMU75` |
+| CircleFi contract | `CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M` |
 | tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
-| Explorer | https://lab.stellar.org/r/testnet/contract/CB7XQH35NQTZT42XI6H46JBUHND2BOUCWAR47VFYA7TA4TKEUS5MMU75 |
+| Explorer | https://lab.stellar.org/r/testnet/contract/CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M |
 
 Testnet is reset periodically; redeploy and rerun `scripts/seed.sh` after a reset, then update `.env.example`.
 

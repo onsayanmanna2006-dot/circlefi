@@ -34,7 +34,7 @@ Millions of people save in rotating circles: **tanda** in Latin America, **altı
 ## Backup: CLI demo (if the frontend isn't ready)
 
 ```bash
-ID=CB7XQH35NQTZT42XI6H46JBUHND2BOUCWAR47VFYA7TA4TKEUS5MMU75
+ID=CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M
 stellar contract invoke --id $ID --source demo1 --network testnet -- list --start 1 --limit 5
 stellar contract invoke --id $ID --source demo5 --network testnet -- contribute --id 1 --member $(stellar keys address demo5)
 stellar contract invoke --id $ID --source demo1 --network testnet -- get --id 1
