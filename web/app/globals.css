@@ -16,8 +16,8 @@
   --color-verdigris-deep: #23505b;
   --color-coral: #f0806b;        /* defaulted / collateral used */
 
-  --font-display: var(--font-instrument), "Times New Roman", serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-instrument), var(--font-deva-serif), "Times New Roman", serif;
+  --font-sans: var(--font-inter), var(--font-deva-sans), ui-sans-serif, system-ui, sans-serif;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 

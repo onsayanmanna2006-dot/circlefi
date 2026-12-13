@@ -1,18 +1,19 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { CircleRing, Countdown, PotProgress, ShareButton, StatusChip, TxLink, TxProgress, terms } from "@/components/circle-parts";
+import { CircleRing, ContractLink, Countdown, MODE_LABEL, PotProgress, ShareButton, StatusChip, TxLink, TxProgress, terms } from "@/components/circle-parts";
 import { Avatar } from "@/components/brand";
 import { LeaveCircle } from "@/components/leave-circle";
 import { Check, Shield } from "@/components/icons";
 import { useCurrency, useWallet } from "@/components/providers";
 import { Button, EmptyState, ErrorState, LinkButton, Skeleton } from "@/components/ui";
-import { circlefi, deadlinePassed, isMember, nextAction, receiver, type Action } from "@/lib/circlefi";
+import { bidEnds, bidOpen, circlefi, deadlinePassed, isMember, lockOnJoin, nextAction, pot, receiver, requiredCollateral, type Action } from "@/lib/circlefi";
 import { accountUrl, MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
-import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber } from "@/lib/format";
+import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber, toUnits } from "@/lib/format";
 import { useCircle, useNow, usePayouts, useTx } from "@/lib/hooks";
 import { circleName, displayName } from "@/lib/names";
 import type { Circle } from "@/lib/types";
@@ -48,6 +49,7 @@ export default function CirclePage() {
             <StatusChip status={c.status} />
           </div>
           <p className="mt-3 text-paper-2">{terms(c)}</p>
+          <ContractLink className="mt-2" />
         </div>
         <ShareButton id={c.id} />
       </header>
@@ -60,6 +62,7 @@ export default function CirclePage() {
         </section>
         <aside className="flex flex-col gap-4">
           <ActionPanel c={c} me={me} />
+          <BidPanel c={c} me={me} />
           <YourPosition c={c} me={me} />
         </aside>
       </div>
@@ -118,8 +121,12 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
   const copy: Record<Action["kind"], { label: string; help: string; enabled: boolean }> = {
     connect: { label: MOCK ? "Use demo wallet" : "Connect Freighter", help: "Connect a wallet to join, pay or trigger the payout.", enabled: true },
     join: {
-      label: `Join and lock ${formatUnits(c.collateral)} USDC`,
-      help: `You’ll pay ${formatUnits(c.amount)} USDC (≈ ${amountLocal}) each ${periodNoun(c.period)} and receive the full pot in round ${c.members.length + 1}. Your collateral comes back at the end, less any round you miss.`,
+      label: `Join and lock ${formatUnits(lockOnJoin(c))} USDC`,
+      help: `You’ll pay ${formatUnits(c.amount)} USDC (≈ ${amountLocal}) each ${periodNoun(c.period)}. ${
+        c.mode === "Fixed"
+          ? `You receive the full pot in round ${c.members.length + 1}, so your collateral is the ${c.size - c.members.length - 1} payments you’ll still owe afterwards.`
+          : `Your turn is decided by ${c.mode === "Random" ? "a random draw" : "bidding"}, so you lock the worst case; the extra is released when you receive the pot.`
+      } Whatever is left comes back at the end.`,
       enabled: true,
     },
     full: { label: "All seats are taken", help: "This circle will start as soon as the contract activates it.", enabled: false },
@@ -134,10 +141,10 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
       enabled: true,
     },
     "paid-waiting": isMember(c, me)
-      ? { label: `You’ve paid round ${c.round + 1}`, help: "The payout opens when everyone has paid or the deadline passes.", enabled: false }
+      ? { label: `You’ve paid round ${c.round + 1}`, help: c.mode === "Bid" ? "The payout opens once the bid window has closed and everyone has paid or the deadline passes." : "The payout opens when everyone has paid or the deadline passes.", enabled: false }
       : { label: "Members are paying this round", help: "Only members pay in. Anyone can trigger the payout once it opens.", enabled: false },
     payout: {
-      label: `Pay out ${rcv ? `to ${displayName(rcv, me)}` : "this round"}`,
+      label: `Pay out ${rcv ? `to ${displayName(rcv, me)}` : c.mode === "Bid" ? "to the winning bid" : "to the drawn member"}`,
       help: deadlinePassed(c, now)
         ? "The deadline passed. Anyone can trigger the payout; unpaid members are covered from their collateral."
         : "Everyone has paid. Anyone can trigger the payout now.",
@@ -223,25 +230,97 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
 function YourPosition({ c, me }: { c: Circle; me: string | null }) {
   if (!me || !isMember(c, me)) return null;
   const seat = c.members.indexOf(me);
+  const won = c.winners.indexOf(me);
   const left = c.locked[me] ?? 0n;
+  const fixed = c.mode === "Fixed";
+  const by = c.mode === "Random" ? "a random draw" : "bidding";
+  // What the member still owes once they hold the pot; known for Fixed seats and for members who already won.
+  const need = won >= 0 ? requiredCollateral(c.amount, c.size, won + 1) : fixed ? requiredCollateral(c.amount, c.size, seat + 1) : null;
   const turn =
-    c.status === "Done" || seat < c.round
+    c.status === "Done" || won >= 0
       ? "You already received your pot"
-      : c.status === "Active" && seat === c.round
+      : c.status === "Active" && fixed && seat === c.round
         ? "Your turn: you receive this round’s pot"
-        : c.status === "Active"
+        : c.status === "Active" && fixed
           ? `Your turn: round ${seat + 1}, ${relativeDate(c.deadline + (seat - c.round) * c.period)}`
-          : `Your turn: round ${seat + 1}`;
+          : fixed
+            ? `Your turn: round ${seat + 1}`
+            : `Your turn is decided by ${by}`;
   return (
     <div className="surface flex items-start gap-4 rounded-[28px] p-6">
       <Shield className="mt-0.5 shrink-0 text-gold" width={22} height={22} />
       <div className="text-sm">
         <p className="font-medium text-paper">{turn}</p>
         <p className="mt-1 text-paper-2">
-          <span className="tnum">{formatUnits(left)}</span> of {formatUnits(c.collateral)} USDC collateral locked
+          <span className="tnum">{formatUnits(left)}</span> USDC collateral locked
+          {need !== null
+            ? `; ${formatUnits(need)} USDC covers the ${need / c.amount} payments you owe after receiving the pot`
+            : "; the extra above what you’ll owe is released the moment you receive the pot"}
           {c.defaulted.includes(me) ? ". Part of it covered a missed round." : "."}
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Bid mode: place a discount, see the leader and when bidding closes. */
+function BidPanel({ c, me }: { c: Circle; me: string | null }) {
+  const now = useNow(1000);
+  const tx = useTx<unknown>();
+  const [text, setText] = useState("");
+  if (c.mode !== "Bid" || c.status !== "Active") return null;
+  const open = bidOpen(c, now);
+  const eligible = isMember(c, me) && !c.winners.includes(me!);
+  const discount = toUnits(text);
+  const valid = discount !== null && discount > c.bidAmt && discount <= pot(c);
+  const others = BigInt(c.size - 1);
+  const place = async () => {
+    if (!me || !valid) return;
+    const r = await tx.run((on) => circlefi.bid(c.id, me, discount, on));
+    if (r.ok) setText("");
+  };
+  return (
+    <div className="surface rounded-[28px] p-6 sm:p-7">
+      <h2 className="display text-3xl">Bid for round {c.round + 1}</h2>
+      <p className="mt-1 text-sm text-paper-2">
+        How real chit funds work: the member who accepts the biggest discount takes the pot, and the discount is shared by everyone else.
+      </p>
+      <dl className="mt-5 grid grid-cols-1 gap-4 min-[430px]:grid-cols-2">
+        <div>
+          <dt className="text-xs text-paper-3">Highest discount</dt>
+          <dd className="display tnum mt-1 text-4xl text-gold-2">{c.bidWho ? formatUnits(c.bidAmt) : "–"}</dd>
+          <dd className="text-xs text-paper-3">{c.bidWho ? `by ${displayName(c.bidWho, me)}` : "no bids yet"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-paper-3">Bidding closes in</dt>
+          <dd className="mt-1">{open ? <Countdown deadline={bidEnds(c) / 1000} now={now} /> : <span className="display text-3xl text-paper-2">Closed</span>}</dd>
+        </div>
+      </dl>
+      {c.bidWho && (
+        <p className="mt-4 text-sm text-paper-2">
+          {displayName(c.bidWho, me)} would receive <span className="tnum text-paper">{formatUnits(pot(c) - c.bidAmt)}</span> USDC; each other member gets{" "}
+          <span className="tnum text-paper">{formatUnits(c.bidAmt / others)}</span>.
+        </p>
+      )}
+      {!c.bidWho && !open && <p className="mt-4 text-sm text-paper-2">No bids: the earliest member who hasn’t been paid receives the pot.</p>}
+      {open && eligible && (
+        <form className="mt-5 flex gap-2" onSubmit={(e) => (e.preventDefault(), void place())}>
+          <div className="flex h-11 min-w-0 flex-1 items-center rounded-2xl border border-line-2 bg-ink-3 px-4 focus-within:border-gold">
+            <input
+              inputMode="decimal"
+              aria-label="Your discount in USDC"
+              placeholder={`More than ${formatUnits(c.bidAmt)}`}
+              value={text}
+              onChange={(e) => setText(e.target.value.replace(",", "."))}
+              className="tnum w-full min-w-0 bg-transparent outline-none placeholder:text-paper-3"
+            />
+            <span className="text-sm text-paper-2">USDC</span>
+          </div>
+          <Button type="submit" disabled={!valid || tx.pending}>{tx.pending ? "Bidding…" : "Place bid"}</Button>
+        </form>
+      )}
+      {open && me && isMember(c, me) && !eligible && <p className="mt-4 text-sm text-paper-2">You already received a pot, so you can’t bid again.</p>}
+      <TxProgress status={tx.status} hash={tx.hash} error={tx.error} onRetry={() => (tx.reset(), void place())} />
     </div>
   );
 }
@@ -250,12 +329,14 @@ function Members({ c, me }: { c: Circle; me: string | null }) {
   return (
     <section>
       <h2 className="display text-3xl">Members</h2>
-      <p className="mt-1 text-sm text-paper-2">In payout order. Seat 1 receives round 1.</p>
+      <p className="mt-1 text-sm text-paper-2">
+        {c.mode === "Fixed" ? "In payout order. Seat 1 receives round 1." : c.mode === "Random" ? "In join order. Each round’s receiver is drawn at random." : "In join order. Each round’s receiver is the highest bidder."}
+      </p>
       <ul className="mt-5 divide-y divide-line border-y border-line">
         {c.members.map((m, i) => {
           const status =
             c.status === "Active"
-              ? i === c.round
+              ? c.mode === "Fixed" && i === c.round
                 ? { t: "Receives this round", cls: "text-gold" }
                 : c.paid.includes(m)
                   ? { t: "Paid", cls: "text-verdigris" }
@@ -263,7 +344,7 @@ function Members({ c, me }: { c: Circle; me: string | null }) {
               : c.status === "Done"
                 ? { t: "Received", cls: "text-paper-2" }
                 : { t: "Joined", cls: "text-paper-2" };
-          const paidToo = c.status === "Active" && i === c.round && c.paid.includes(m);
+          const paidToo = c.status === "Active" && c.mode === "Fixed" && i === c.round && c.paid.includes(m);
           return (
             <li key={m} className="flex items-center gap-3 py-3.5">
               <span className="tnum w-5 text-right text-sm text-paper-3">{i + 1}</span>
@@ -275,6 +356,7 @@ function Members({ c, me }: { c: Circle; me: string | null }) {
                 </p>
                 <p className="text-xs text-paper-3">
                   <span className="tnum">{formatUnits(c.locked[m] ?? 0n)}</span> USDC collateral
+                  {c.status === "Active" && c.winners.includes(m) && <span> · already received</span>}
                   {c.defaulted.includes(m) && <span className="text-coral"> · missed a round, collateral used</span>}
                 </p>
               </div>
@@ -299,41 +381,68 @@ function Members({ c, me }: { c: Circle; me: string | null }) {
 
 function Timeline({ c, me }: { c: Circle; me: string | null }) {
   const { data, loading, error, reload } = usePayouts(c);
+  const name = (a: string) => displayName(a, me);
   return (
     <section>
-      <h2 className="display text-3xl">Payouts</h2>
-      <p className="mt-1 text-sm text-paper-2">Every pot paid so far, newest first.</p>
+      <h2 className="display text-3xl">Round timeline</h2>
+      <p className="mt-1 text-sm text-paper-2">Who paid, who missed, whose collateral covered it, and who received each pot.</p>
       {error ? (
         <div className="mt-5"><ErrorState message={error} onRetry={reload} /></div>
       ) : !data && loading ? (
         <div className="mt-5 space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14" />)}</div>
-      ) : !data?.length ? (
-        <p className="mt-5 rounded-2xl border border-dashed border-line-2 p-6 text-sm text-paper-2">
-          {c.status === "Open" ? "No rounds yet. The first payout happens one period after the last seat fills." : "The first pot hasn’t been paid out yet."}
-        </p>
       ) : (
-        <ol className="relative mt-5 space-y-0 border-l border-line pl-6">
-          {data.map((p) => (
-            <li key={p.round} className="relative pb-6 last:pb-0">
-              <span className="absolute -left-[31px] top-1.5 h-2.5 w-2.5 rounded-full bg-gold ring-4 ring-ink" />
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <p className="text-sm">
-                  <span className="text-paper-3">Round {p.round + 1}</span>
-                  <span className="mx-2 text-line-2">·</span>
-                  {MOCK || p.winner === me ? (
-                    <span className="font-medium">{displayName(p.winner, me)}</span>
-                  ) : (
-                    <a className="font-medium hover:underline" href={accountUrl(p.winner)} target="_blank" rel="noreferrer">{displayName(p.winner, me)}</a>
-                  )}
-                </p>
-                <p className="display tnum text-2xl text-gold-2">{formatUnits(p.amount)} <span className="font-sans text-xs text-paper-2">USDC</span></p>
-              </div>
-              <div className="mt-1 flex items-center gap-3 text-xs text-paper-3">
-                {p.at && <span>{shortDate(p.at)}</span>}
-                <TxLink hash={p.txHash} />
-              </div>
-            </li>
-          ))}
+        <ol className="relative mt-5 border-l border-line pl-6">
+          {Array.from({ length: c.size }, (_, r) => {
+            const p = data?.find((x) => x.round === r);
+            const current = c.status === "Active" && r === c.round;
+            const dot = p ? "bg-gold" : current ? "bg-verdigris" : "bg-ink-3 ring-line-2";
+            return (
+              <li key={r} className={`relative pb-6 last:pb-0 ${!p && !current ? "opacity-55" : ""}`}>
+                <span className={`absolute -left-[31px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-ink ${dot}`} />
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <p className="text-sm">
+                    <span className="text-paper-3">Round {r + 1}</span>
+                    <span className="mx-2 text-line-2">·</span>
+                    {p ? (
+                      MOCK || p.winner === me ? (
+                        <span className="font-medium">{name(p.winner)} received the pot</span>
+                      ) : (
+                        <a className="font-medium hover:underline" href={accountUrl(p.winner)} target="_blank" rel="noreferrer">{name(p.winner)} received the pot</a>
+                      )
+                    ) : current ? (
+                      <span className="font-medium text-verdigris">In progress</span>
+                    ) : c.mode === "Fixed" && c.members[r] ? (
+                      <span>{name(c.members[r])} receives</span>
+                    ) : (
+                      <span>{c.mode === "Fixed" ? "Open seat" : c.mode === "Random" ? "Receiver drawn at random" : "Receiver set by bidding"}</span>
+                    )}
+                  </p>
+                  {p && <p className="display tnum text-2xl text-gold-2">{formatUnits(p.amount - p.discount)} <span className="font-sans text-xs text-paper-2">USDC</span></p>}
+                </div>
+                {p && (
+                  <div className="mt-1 space-y-0.5 text-xs text-paper-3">
+                    <p>
+                      <span className="text-verdigris">{c.size - p.defaulted.length} of {c.size} paid</span>
+                      {p.defaulted.length > 0 && (
+                        <span className="text-coral"> · {p.defaulted.map(name).join(", ")} missed; {formatUnits(p.covered)} USDC of collateral covered it, so the pot was {p.covered === BigInt(p.defaulted.length) * c.amount ? "still full" : "short"}</span>
+                      )}
+                    </p>
+                    {p.discount > 0n && <p>Winning bid: {formatUnits(p.discount)} USDC discount shared by the other {c.size - 1} members</p>}
+                    <p className="flex items-center gap-3">{p.at && <span>{shortDate(p.at)}</span>}<TxLink hash={p.txHash} /></p>
+                  </div>
+                )}
+                {current && (
+                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    {c.members.map((m) => (
+                      <span key={m} className={c.paid.includes(m) ? "text-verdigris" : "text-paper-3"}>
+                        {c.paid.includes(m) ? "✓" : "…"} {name(m)}
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>

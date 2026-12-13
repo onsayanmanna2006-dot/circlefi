@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Instrument_Serif } from "next/font/google";
+import { Inter, Instrument_Serif, Noto_Sans_Devanagari, Noto_Serif_Devanagari } from "next/font/google";
 import { Ambient } from "@/components/depth";
 import { Providers } from "@/components/providers";
 import { SITE_URL } from "@/lib/config";
@@ -8,6 +8,10 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter", display: "swap" });
 const instrument = Instrument_Serif({ subsets: ["latin", "latin-ext"], weight: "400", style: ["normal", "italic"], variable: "--font-instrument", display: "swap" });
+
+// Hindi copy: Inter and Instrument Serif have no Devanagari, so these cover it (loaded only when those glyphs are used).
+const devaSans = Noto_Sans_Devanagari({ subsets: ["devanagari"], variable: "--font-deva-sans", display: "swap" });
+const devaSerif = Noto_Serif_Devanagari({ subsets: ["devanagari"], weight: "400", variable: "--font-deva-serif", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -20,7 +24,7 @@ export const viewport: Viewport = { themeColor: "#0c0b09" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${instrument.variable}`}>
+    <html lang="en" className={`${inter.variable} ${instrument.variable} ${devaSans.variable} ${devaSerif.variable}`}>
       <body>
         <Ambient />
         <Providers>

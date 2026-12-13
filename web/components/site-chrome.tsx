@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { MOCK, NETWORK, contractUrl } from "@/lib/config";
+import { GITHUB, MOCK, NETWORK, contractUrl } from "@/lib/config";
 import { shortAddr } from "@/lib/format";
 import { Avatar, Wordmark } from "./brand";
 import { Wallet } from "./icons";
-import { useWallet } from "./providers";
-import { Button } from "./ui";
+import { LANGS } from "@/lib/i18n";
+import { useT, useWallet } from "./providers";
+import { Button, Segmented } from "./ui";
 
 const NAV = [
   { href: "/circles", label: "Explore" },
@@ -43,11 +44,20 @@ export function Header() {
             );
           })}
         </nav>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          {path === "/" && <LangSwitch />}
           <WalletButton />
         </div>
       </div>
     </header>
+  );
+}
+
+/** Landing-page language: a plain dictionary lookup, no i18n library. */
+function LangSwitch() {
+  const { lang, setLang, t } = useT();
+  return (
+    <Segmented size="sm" label={t("lang.label")} value={lang} onChange={setLang} options={LANGS.map((l) => ({ value: l, label: l.toUpperCase() }))} />
   );
 }
 
@@ -70,7 +80,7 @@ function WalletButton() {
       <div className="relative">
         <Button variant="secondary" onClick={() => void connect()} disabled={connecting}>
           <Wallet />
-          {connecting ? "Connecting…" : MOCK ? "Use demo wallet" : "Connect Freighter"}
+          {connecting ? "Connecting…" : MOCK ? "Demo wallet" : "Connect"}
         </Button>
         {error && (
           <p role="alert" className="absolute right-0 top-12 w-72 rounded-xl border border-coral/30 bg-ink-2 p-3 text-sm text-paper-2">
@@ -118,14 +128,11 @@ export function Footer() {
         </p>
         <p className="flex flex-wrap gap-x-5 gap-y-2">
           <span>Stellar testnet</span>
-          {MOCK ? (
-            <span>Demo data, no real funds</span>
-          ) : (
-            <a className="underline hover:text-paper" href={contractUrl(NETWORK.contractId)} target="_blank" rel="noreferrer">
-              Contract {shortAddr(NETWORK.contractId)}
-            </a>
-          )}
-          <a className="underline hover:text-paper" href="https://github.com/onsayanmanna2006-dot/circlefi" target="_blank" rel="noreferrer">
+          {MOCK && <span>Demo data, no real funds</span>}
+          <a className="underline hover:text-paper" href={contractUrl(NETWORK.contractId)} target="_blank" rel="noreferrer">
+            Contract {shortAddr(NETWORK.contractId)}
+          </a>
+          <a className="underline hover:text-paper" href={GITHUB} target="_blank" rel="noreferrer">
             Source
           </a>
         </p>

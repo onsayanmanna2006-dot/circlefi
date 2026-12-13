@@ -5,7 +5,7 @@ import type { CircleFiImpl } from "./circlefi";
 import { CircleFiError } from "./circlefi";
 import { NETWORK } from "./config";
 import { Client, type Circle as RawCircle } from "./contract/bindings";
-import type { Circle, LeaveResult, OnStatus, Payout, TxResult } from "./types";
+import type { Circle, LeaveResult, OnStatus, Payout, Reputation, TxResult } from "./types";
 import { signWithFreighter } from "./wallet";
 
 if (!NETWORK.contractId) console.warn("NEXT_PUBLIC_CONTRACT_ID is not set; live mode cannot reach the contract.");
@@ -25,16 +25,20 @@ function normalise(id: number, c: RawCircle): Circle {
     id,
     token: c.token,
     amount: BigInt(c.amount),
-    collateral: BigInt(c.collateral),
     size: Number(c.size),
     period: Number(c.period),
+    mode: c.mode.tag,
+    bidWindow: Number(c.bid_window),
     status: c.status.tag,
     round: Number(c.round),
     deadline: Number(c.deadline),
     members: [...c.members],
+    winners: [...c.winners],
     locked: toMap(c.locked),
     paid: [...c.paid],
     defaulted: [...c.defaulted],
+    bidWho: c.bid_who ?? null,
+    bidAmt: BigInt(c.bid_amt),
   };
 }
 
@@ -80,36 +84,28 @@ export function transferredTo(confirmed: Confirmed, token: string, to: string): 
   return total;
 }
 
-async function payoutEvents(id: number): Promise<Payout[]> {
+/** Transaction hash and time of each payout, by round. Only as old as the RPC's event retention. */
+async function payoutTxs(id: number): Promise<Map<number, { txHash: string; at: number }>> {
   const topics = [[
     nativeToScVal("payout", { type: "symbol" }).toXDR("base64"),
     nativeToScVal(id, { type: "u32" }).toXDR("base64"),
     "*",
   ]];
+  const filters = [{ type: "contract" as const, contractIds: [NETWORK.contractId], topics }];
   const latest = (await server.getLatestLedger()).sequence;
-  // Testnet RPC keeps roughly a week of events; try that window, then a smaller one.
-  for (const back of [120_000, 17_000]) {
-    try {
-      const res = await server.getEvents({
-        startLedger: Math.max(1, latest - back),
-        filters: [{ type: "contract", contractIds: [NETWORK.contractId], topics }],
-        limit: 200,
-      });
-      return res.events.map((e) => {
-        const [winner, amount] = scValToNative(e.value) as [string, bigint];
-        return {
-          round: Number(scValToNative(e.topic[2])),
-          winner,
-          amount: BigInt(amount),
-          txHash: e.txHash,
-          at: Math.floor(new Date(e.ledgerClosedAt).getTime() / 1000),
-        };
-      });
-    } catch {
-      /* window older than retention: retry smaller */
-    }
+  const out = new Map<number, { txHash: string; at: number }>();
+  // The RPC scans a bounded ledger range per call, so walk forward by cursor. It keeps about a week of events.
+  let cursor: string | undefined;
+  for (let page = 0; page < 40; page++) {
+    const res = await server.getEvents(
+      cursor ? { cursor, filters, limit: 200 } : { startLedger: Math.max(1, latest - 120_000), filters, limit: 200 },
+    );
+    for (const e of res.events)
+      out.set(Number(scValToNative(e.topic[2])), { txHash: e.txHash, at: Math.floor(new Date(e.ledgerClosedAt).getTime() / 1000) });
+    if (res.cursor === cursor) break;
+    cursor = res.cursor;
   }
-  return [];
+  return out;
 }
 
 export const liveImpl: CircleFiImpl = {
@@ -132,15 +128,30 @@ export const liveImpl: CircleFiImpl = {
     }
   },
   async payouts(c) {
-    const found = new Map((await payoutEvents(c.id).catch(() => [])).map((p) => [p.round, p]));
-    // Rounds older than event retention are still known from state: members[r] received round r.
-    return Array.from({ length: c.round }, (_, r) =>
-      found.get(r) ?? { round: r, winner: c.members[r], amount: c.amount * BigInt(c.size) },
-    ).reverse();
+    // Round results live in contract state, so they never expire; only the tx links depend on event retention.
+    const [txs, rounds] = await Promise.all([
+      payoutTxs(c.id).catch(() => new Map<number, { txHash: string; at: number }>()),
+      Promise.all(Array.from({ length: c.round }, (_, r) => reader.round_info({ id: c.id, round: r }).then((x) => x.result))),
+    ]);
+    return rounds
+      .map((r, i): Payout => ({
+        round: i,
+        winner: r.winner,
+        amount: BigInt(r.pot),
+        discount: BigInt(r.discount),
+        defaulted: [...r.defaulted],
+        covered: BigInt(r.covered),
+        ...txs.get(i),
+      }))
+      .reverse();
+  },
+  async reputation(address) {
+    const r = (await reader.reputation({ who: address })).result;
+    return { circlesCompleted: r.circles_completed, roundsPaidOnTime: r.rounds_paid_on_time, defaults: r.defaults } satisfies Reputation;
   },
   create: (creator, p, on) =>
     send(creator, on, (c) =>
-      c.create({ creator, token: NETWORK.tokenId, amount: p.amount, collateral: p.collateral, size: p.size, period: BigInt(p.period) }),
+      c.create({ creator, token: NETWORK.tokenId, amount: p.amount, size: p.size, period: BigInt(p.period), mode: { tag: p.mode, values: undefined }, bid_window: BigInt(p.mode === "Bid" ? p.bidWindow : 0) }),
     ).then((r) => ({ ...r, value: Number(r.value) })),
   join: (id, member, on) => send(member, on, (c) => c.join({ id, member })).then((r) => ({ ...r, value: undefined })),
   async leave(id, member, on): Promise<TxResult<LeaveResult>> {
@@ -150,6 +161,7 @@ export const liveImpl: CircleFiImpl = {
     return { hash: r.hash, value: { refunded: transferredTo(r.confirmed, token, member) } };
   },
   contribute: (id, member, on) => send(member, on, (c) => c.contribute({ id, member })).then((r) => ({ ...r, value: undefined })),
+  bid: (id, member, discount, on) => send(member, on, (c) => c.bid({ id, member, discount })).then((r) => ({ ...r, value: undefined })),
   payout: (id, caller, on) => send(caller, on, (c) => c.payout({ id })),
   withdraw: (id, member, on) => send(member, on, (c) => c.withdraw({ id, member })).then((r) => ({ ...r, value: BigInt(r.value) })),
 };

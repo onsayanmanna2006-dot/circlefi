@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { explainError } from "@/lib/circlefi";
 import { MOCK } from "@/lib/config";
 import { CURRENCIES, fallbackQuote, quote, type Currency, type Quote } from "@/lib/fx";
+import { dictionaries, LANGS, type Key, type Lang } from "@/lib/i18n";
 import { connectWallet, restoreWallet } from "@/lib/wallet";
 
 // ---------- wallet ----------
@@ -90,12 +91,43 @@ function CurrencyProvider({ children }: { children: ReactNode }) {
   return <CurrencyCtx.Provider value={{ currency, setCurrency, quote: q }}>{children}</CurrencyCtx.Provider>;
 }
 
+// ---------- language (landing page copy) ----------
+
+interface LangState {
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  t: (key: Key) => string;
+}
+
+const LangCtx = createContext<LangState | null>(null);
+export const useT = () => useContext(LangCtx)!;
+
+function LangProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>("en");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("circlefi.lang") as Lang | null;
+    if (saved && LANGS.includes(saved)) setLangState(saved);
+  }, []);
+  useEffect(() => void (document.documentElement.lang = lang), [lang]);
+
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    localStorage.setItem("circlefi.lang", l);
+  }, []);
+  const t = useCallback((key: Key) => dictionaries[lang][key], [lang]);
+
+  return <LangCtx.Provider value={{ lang, setLang, t }}>{children}</LangCtx.Provider>;
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <WalletProvider>
-        <CurrencyProvider>{children}</CurrencyProvider>
-      </WalletProvider>
+      <LangProvider>
+        <WalletProvider>
+          <CurrencyProvider>{children}</CurrencyProvider>
+        </WalletProvider>
+      </LangProvider>
     </MotionConfig>
   );
 }

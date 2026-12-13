@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { circlefi, explainError, isCancellation, onChange } from "./circlefi";
 import { MOCK } from "./config";
-import type { Circle, OnStatus, Payout, TxStatus } from "./types";
+import type { Circle, OnStatus, Payout, Reputation, TxStatus } from "./types";
 
 interface Async<T> {
   data: T | undefined;
@@ -47,6 +47,9 @@ export const useCircle = (id: number) => useLoad(() => circlefi.get(id), [id]);
 export function usePayouts(circle: Circle | undefined) {
   return useLoad<Payout[]>(() => (circle ? circlefi.payouts(circle) : Promise.resolve([])), [circle?.id, circle?.round]);
 }
+
+export const useReputation = (address: string | null) =>
+  useLoad<Reputation | null>(() => (address ? circlefi.reputation(address) : Promise.resolve(null)), [address]);
 
 /** Current time, re-rendered every `ms`. */
 export function useNow(ms = 1000) {

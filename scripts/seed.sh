@@ -13,7 +13,6 @@ TOKEN=$CIRCLEFI_TOKEN_ID
 ASSET="tUSDC:$CIRCLEFI_TOKEN_ISSUER"
 U=10000000                    # tUSDC has 7 decimals
 AMOUNT=$((10 * U))            # 10 tUSDC per round
-COLLATERAL=$((20 * U))        # 20 tUSDC locked on join
 PERIOD=604800                 # 7 days
 
 inv() { local src=$1; shift; stellar contract invoke --id "$C" --source "$src" --network $NET -- "$@" 2>/dev/null; }
@@ -32,7 +31,7 @@ for i in 1 2 3 4 5; do
 done
 
 echo "==> circle A: 5 members, played to round 2 (two payouts done, round 2 half paid)"
-A=$(inv demo1 create --creator "$(addr demo1)" --token "$TOKEN" --amount $AMOUNT --collateral $COLLATERAL --size 5 --period $PERIOD | tail -1)
+A=$(inv demo1 create --creator "$(addr demo1)" --token "$TOKEN" --amount $AMOUNT --size 5 --period $PERIOD --mode Fixed --bid_window 0 | tail -1)
 for i in 1 2 3 4 5; do inv demo$i join --id "$A" --member "$(addr demo$i)" >/dev/null; done
 for round in 0 1; do
   for i in 1 2 3 4 5; do inv demo$i contribute --id "$A" --member "$(addr demo$i)" >/dev/null; done
@@ -42,7 +41,7 @@ done
 for i in 1 2; do inv demo$i contribute --id "$A" --member "$(addr demo$i)" >/dev/null; done
 
 echo "==> circle B: Open, 2 of 5 joined"
-B=$(inv demo3 create --creator "$(addr demo3)" --token "$TOKEN" --amount $AMOUNT --collateral $COLLATERAL --size 5 --period $PERIOD | tail -1)
+B=$(inv demo3 create --creator "$(addr demo3)" --token "$TOKEN" --amount $AMOUNT --size 5 --period $PERIOD --mode Fixed --bid_window 0 | tail -1)
 for i in 3 4; do inv demo$i join --id "$B" --member "$(addr demo$i)" >/dev/null; done
 
 echo "==> done: circle A = $A (Active, round 2), circle B = $B (Open)"

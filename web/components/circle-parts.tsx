@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
-import { pot, receiver } from "@/lib/circlefi";
-import { MOCK, txUrl } from "@/lib/config";
+import { useEffect, useState } from "react";
+import { pot, receiver, requiredCollateral } from "@/lib/circlefi";
+import { contractUrl, MOCK, NETWORK, txUrl } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodLabel, splitDuration, toNumber } from "@/lib/format";
 import { displayName, hueFor, initials } from "@/lib/names";
@@ -29,7 +29,7 @@ export function CircleRing({ c, me }: { c: Circle; me: string | null }) {
       me: m === me,
       state: c.status === "Active" ? (paid ? "paid" : "unpaid") : "idle",
       receiver: m === rcv,
-      received: c.status === "Done" || i < c.round,
+      received: c.status === "Done" || c.winners.includes(m),
       defaulted: c.defaulted.includes(m),
     };
   });
@@ -190,8 +190,10 @@ export function StatusChip({ status }: { status: Status }) {
   return <span className={`inline-flex h-7 items-center rounded-full border px-3 text-xs font-medium ${style}`}>{text}</span>;
 }
 
+export const MODE_LABEL = { Fixed: "Fixed order", Random: "Random draw", Bid: "Bid (chit fund)" } as const;
+
 export const terms = (c: Circle) =>
-  `${formatUnits(c.amount)} USDC ${periodLabel(c.period)} · ${c.size} members · ${formatUnits(c.collateral)} USDC collateral`;
+  `${formatUnits(c.amount)} USDC ${periodLabel(c.period)} · ${c.size} members · ${MODE_LABEL[c.mode]} · collateral ${formatUnits(requiredCollateral(c.amount, c.size, 1))} → 0 USDC by seat`;
 
 /** signing -> submitting -> confirmed / failed, with the explorer link when done. */
 export function TxProgress({ status, hash, error, onRetry }: { status: TxStatus; hash: string | null; error: string | null; onRetry?: () => void }) {
@@ -264,36 +266,52 @@ export function TxLink({ hash, className = "" }: { hash?: string; className?: st
     );
   return (
     <a href={txUrl(hash)} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs text-verdigris hover:underline ${className}`}>
-      <span className="tnum">{hash.slice(0, 6)}…{hash.slice(-4)}</span>
+      View on Stellar Expert (testnet)
       <ArrowUpRight width={13} height={13} />
-      <span className="sr-only">View on stellar.expert</span>
+    </a>
+  );
+}
+
+/** The deployed contract on Stellar Expert. Real in both modes: the contract exists on testnet. */
+export function ContractLink({ className = "" }: { className?: string }) {
+  if (!NETWORK.contractId) return null;
+  return (
+    <a href={contractUrl(NETWORK.contractId)} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 text-xs text-verdigris hover:underline ${className}`}>
+      View contract on Stellar Expert (testnet)
+      <ArrowUpRight width={13} height={13} />
     </a>
   );
 }
 
 export function ShareButton({ id }: { id: number }) {
   const [copied, setCopied] = useState(false);
-  const share = async () => {
-    const url = `${location.origin}/circle/${id}`;
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(location.origin), []);
+  const url = `${origin}/circle/${id}`;
+  const copy = async () => {
     try {
-      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-        await navigator.share({ title: `Join CircleFi circle #${id}`, url });
-        return;
-      }
       await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
-      /* share sheet dismissed */
+      /* clipboard blocked */
     }
   };
+  const pill = "inline-flex h-10 items-center gap-2 rounded-full border border-line-2 px-4 text-sm font-medium transition-colors hover:bg-ink-2";
   return (
-    <button
-      onClick={share}
-      className="inline-flex h-10 items-center gap-2 rounded-full border border-line-2 px-4 text-sm font-medium transition-colors hover:bg-ink-2"
-    >
-      {copied ? <Check className="text-verdigris" /> : <Copy />}
-      <span aria-live="polite">{copied ? "Invite link copied" : "Share invite link"}</span>
-    </button>
+    <div className="flex flex-wrap gap-2">
+      <button onClick={copy} className={pill}>
+        {copied ? <Check className="text-verdigris" /> : <Copy />}
+        <span aria-live="polite">{copied ? "Invite link copied" : "Copy invite link"}</span>
+      </button>
+      <a
+        className={pill}
+        target="_blank"
+        rel="noreferrer"
+        href={`https://wa.me/?text=${encodeURIComponent(`Join my savings circle on CircleFi: ${url}`)}`}
+      >
+        <ArrowUpRight width={15} height={15} /> WhatsApp
+      </a>
+    </div>
   );
 }

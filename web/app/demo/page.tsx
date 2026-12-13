@@ -1,0 +1,165 @@
+"use client";
+
+import { motion } from "framer-motion";
+import { useRef, useState } from "react";
+import { Check, Spinner } from "@/components/icons";
+import { Button, ErrorState } from "@/components/ui";
+import { contractUrl, NETWORK, txUrl } from "@/lib/config";
+
+const NAMES = ["Valentina", "Mehmet", "Priya", "Diego"];
+const ROUND_MS = 100_000; // matches the demo circle's 100 s round
+
+type Call = { step: string; id?: number; who?: number; discount?: number };
+interface Row { label: string; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
+interface Summary { winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
+
+const ROWS: Omit<Row, "state">[] = [
+  { label: "Create a circle: 4 members, 10 USDC a round, bid-for-the-pot payouts" },
+  ...NAMES.map((n, i) => ({ label: `${n} joins and locks 30 USDC collateral`, call: (id: number): Call => ({ step: "join", id, who: i }) })),
+  { label: "Mehmet bids a 5 USDC discount", call: (id) => ({ step: "bid", id, who: 1, discount: 5 }) },
+  { label: "Priya outbids with a 12 USDC discount", call: (id) => ({ step: "bid", id, who: 2, discount: 12 }) },
+  ...[0, 1, 2].map((i) => ({ label: `${NAMES[i]} pays 10 USDC`, call: (id: number): Call => ({ step: "pay", id, who: i }) })),
+  { label: "Diego skips. Wait for the round to end…" },
+  { label: "Anyone triggers the payout", call: (id) => ({ step: "payout", id }) },
+];
+
+const usdc = (units: string) => (Number(units) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+async function post(body: Call): Promise<{ hash?: string; id?: number } & Record<string, unknown>> {
+  const res = await fetch("/api/demo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error ?? "The demo step failed.");
+  return json;
+}
+
+export default function DemoPage() {
+  const [rows, setRows] = useState<Row[]>(ROWS.map((r) => ({ ...r, state: "todo" })));
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [circle, setCircle] = useState<number | null>(null);
+  const [left, setLeft] = useState(0);
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+
+  const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...p } : r)));
+
+  async function run() {
+    setRunning(true);
+    setError(null);
+    setSummary(null);
+    setRows(ROWS.map((r) => ({ ...r, state: "todo" })));
+    let id = 0;
+    let roundStart = 0;
+    try {
+      for (let i = 0; i < ROWS.length; i++) {
+        patch(i, { state: "run" });
+        const row = ROWS[i];
+        if (i === 0) {
+          const r = await post({ step: "create" });
+          id = r.id!;
+          setCircle(id);
+          patch(i, { state: "done", hash: r.hash });
+        } else if (row.call) {
+          const r = await post(row.call(id));
+          if (row.label.includes("Diego joins")) roundStart = Date.now(); // the last seat starts round one
+          patch(i, { state: "done", hash: r.hash });
+        } else {
+          // Round deadline: contributions close and Diego's collateral will cover him.
+          const end = roundStart + ROUND_MS + 6_000;
+          await new Promise<void>((resolve) => {
+            timer.current = setInterval(() => {
+              const ms = end - Date.now();
+              setLeft(Math.max(0, Math.ceil(ms / 1000)));
+              if (ms <= 0) (clearInterval(timer.current), resolve());
+            }, 500);
+          });
+          patch(i, { state: "done" });
+        }
+      }
+      setSummary((await post({ step: "summary", id })) as unknown as Summary);
+    } catch (e) {
+      clearInterval(timer.current);
+      setError(e instanceof Error ? e.message : String(e));
+      setRows((rs) => rs.map((r) => (r.state === "run" ? { ...r, state: "todo" } : r)));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const started = rows.some((r) => r.state !== "todo");
+
+  return (
+    <div className="mx-auto max-w-3xl px-5 pt-10 sm:px-8 sm:pt-14">
+      <h1 className="display text-[clamp(2.75rem,6vw,4.5rem)]">Try the demo</h1>
+      <p className="mt-3 max-w-xl text-lg text-paper-2">
+        Runs a real circle on Stellar testnet with four pre-funded wallets, so there is nothing to install or sign. Diego misses a payment and his
+        collateral covers it. It takes about two minutes.
+      </p>
+
+      <div className="mt-8 flex flex-wrap items-center gap-4">
+        <Button size="lg" onClick={() => void run()} disabled={running}>{running ? "Running on testnet…" : started ? "Run it again" : "Run the sample circle"}</Button>
+        <a className="text-sm text-verdigris hover:underline" href={contractUrl(NETWORK.contractId)} target="_blank" rel="noreferrer">
+          View contract on Stellar Expert (testnet)
+        </a>
+      </div>
+
+      {error && <div className="mt-6"><ErrorState message={error} onRetry={() => void run()} /></div>}
+
+      {started && (
+        <ol className="mt-10 space-y-3" aria-live="polite">
+          {rows.map((r, i) => (
+            <li key={i} className={`flex items-start gap-3 text-sm ${r.state === "todo" ? "text-paper-3" : "text-paper"}`}>
+              <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${r.state === "done" ? "bg-verdigris text-ink" : "border border-line-2"}`}>
+                {r.state === "done" ? <Check width={12} height={12} /> : r.state === "run" ? <Spinner width={12} height={12} className="text-gold" /> : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                {r.label}
+                {r.state === "run" && !r.call && i > 0 && <span className="tnum ml-2 text-paper-2">{left}s</span>}
+              </span>
+              {r.hash && (
+                <a className="shrink-0 text-xs text-verdigris hover:underline" href={txUrl(r.hash)} target="_blank" rel="noreferrer">
+                  View on Stellar Expert (testnet)
+                </a>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {summary && (
+        <motion.section
+          className="surface-hi mt-10 rounded-[28px] p-6 sm:p-8"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <h2 className="display text-3xl">What the contract did</h2>
+          <ul className="mt-5 space-y-3 text-paper-2">
+            <li>
+              The pot was full: <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>, including{" "}
+              <span className="tnum text-paper">{usdc(summary.covered)} USDC</span> taken from {summary.missed.map((m) => NAMES[m]).join(", ")}’s collateral.
+            </li>
+            <li>
+              {NAMES[summary.winner]} won with a <span className="tnum text-paper">{usdc(summary.discount)} USDC</span> discount and received{" "}
+              <span className="tnum text-paper">{usdc(String(BigInt(summary.pot) - BigInt(summary.discount)))} USDC</span>; the other three got{" "}
+              <span className="tnum text-paper">{usdc(String(BigInt(summary.discount) / 3n))} USDC</span> each.
+            </li>
+            <li>
+              Diego’s collateral is now <span className="tnum text-paper">{usdc(summary.locked[3])} USDC</span> of the 30 he locked.
+            </li>
+          </ul>
+          <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-6 sm:grid-cols-4">
+            {NAMES.map((n, i) => (
+              <div key={n}>
+                <dt className="text-sm text-paper-2">{n}</dt>
+                <dd className="tnum text-sm">{summary.reps[i].paid} paid on time</dd>
+                <dd className={`tnum text-sm ${summary.reps[i].defaults ? "text-coral" : "text-paper-3"}`}>{summary.reps[i].defaults} missed</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-xs text-paper-3">Credit history is read from the contract and adds up across every demo run. Circle #{circle} stays open on testnet.</p>
+        </motion.section>
+      )}
+    </div>
+  );
+}

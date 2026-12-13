@@ -10,13 +10,15 @@ import { MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, relativeDate, toNumber } from "@/lib/format";
 import { circleName } from "@/lib/names";
-import { useCircles, useNow } from "@/lib/hooks";
+import { useCircles, useNow, useReputation } from "@/lib/hooks";
+import type { Reputation } from "@/lib/types";
 
 export default function MePage() {
   const { address: me, connect, connecting, error: walletError } = useWallet();
   const { data, error, reload } = useCircles();
   const { currency, quote } = useCurrency();
   const now = useNow(30_000);
+  const rep = useReputation(me);
 
   if (!me)
     return (
@@ -55,6 +57,7 @@ export default function MePage() {
 
   return (
     <Page>
+      {rep.data && <CreditHistory r={rep.data} />}
       {mine.length === 0 ? (
         <EmptyState title="You’re not in a circle yet" action={<div className="flex gap-3"><LinkButton href="/circles">Explore circles</LinkButton><LinkButton href="/create" variant="secondary">Start one</LinkButton></div>}>
           Join an open circle or start one with the people you already save with.
@@ -127,6 +130,39 @@ function Page({ children }: { children: React.ReactNode }) {
     <div className="mx-auto max-w-6xl px-5 pt-10 sm:px-8 sm:pt-14">
       <h1 className="display mb-10 text-[clamp(2.75rem,6vw,4.5rem)]">My circles</h1>
       {children}
+    </div>
+  );
+}
+
+/** Reputation as read from the contract: the member's savings credit history. */
+function CreditHistory({ r }: { r: Reputation }) {
+  const total = r.roundsPaidOnTime + r.defaults;
+  const pct = total ? Math.round((r.roundsPaidOnTime / total) * 100) : null;
+  const badge =
+    pct === null ? { t: "No history yet", cls: "border-line-2 text-paper-2" }
+    : pct >= 95 && r.circlesCompleted > 0 ? { t: "Trusted saver", cls: "border-gold/50 text-gold" }
+    : pct >= 80 ? { t: "Steady saver", cls: "border-verdigris/40 text-verdigris" }
+    : { t: "Building history", cls: "border-coral/40 text-coral" };
+  return (
+    <section aria-label="Savings credit history" className="surface mb-8 grid gap-6 rounded-[28px] p-6 sm:grid-cols-[1.2fr_1fr_1fr_1fr] sm:items-center sm:p-8">
+      <div>
+        <p className="text-sm text-paper-2">Savings credit history</p>
+        <p className={`mt-2 inline-flex h-8 items-center rounded-full border px-3 text-sm font-medium ${badge.cls}`}>{badge.t}</p>
+        <p className="mt-2 text-xs text-paper-3">Recorded by the contract on every payment, default and finished circle.</p>
+      </div>
+      <Stat label="Circles completed" value={String(r.circlesCompleted)} />
+      <Stat label="Paid on time" value={pct === null ? "–" : `${pct}%`} note={`${r.roundsPaidOnTime} of ${total} rounds`} />
+      <Stat label="Missed rounds" value={String(r.defaults)} />
+    </section>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div>
+      <p className="text-sm text-paper-2">{label}</p>
+      <p className="display tnum mt-1 text-5xl">{value}</p>
+      {note && <p className="text-xs text-paper-3">{note}</p>}
     </div>
   );
 }

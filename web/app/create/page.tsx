@@ -8,14 +8,20 @@ import { RingStage, type Seat } from "@/components/ring";
 import { Minus, Plus, Shield } from "@/components/icons";
 import { useCurrency, useWallet } from "@/components/providers";
 import { Button, Field, Segmented } from "@/components/ui";
-import { circlefi, fullCover } from "@/lib/circlefi";
+import { circlefi, lockOnJoin, requiredCollateral } from "@/lib/circlefi";
 import { MOCK } from "@/lib/config";
 import { CULTURE, CURRENCIES, formatLocal, type Currency } from "@/lib/fx";
 import { formatUnits, MONTH, spanLabel, toNumber, toUnits, WEEK } from "@/lib/format";
 import { useTx } from "@/lib/hooks";
+import type { PayoutMode } from "@/lib/types";
 import { circleName, saveCircleName } from "@/lib/names";
 
-type Cover = "full" | "half" | "custom";
+const MODES: { value: PayoutMode; label: string; line: string }[] = [
+  { value: "Fixed", label: "Fixed", line: "Seats are paid in the order members join. Everyone knows their turn from day one." },
+  { value: "Random", label: "Random", line: "Each round the contract draws the receiver from members who haven’t been paid yet." },
+  { value: "Bid", label: "Bid", line: "Chit-fund style: members bid a discount for the pot. The highest discount wins it, and the others share the discount." },
+];
+const days = (sec: number) => `${+(sec / 86400).toFixed(1)} days`;
 const MIN_SIZE = 2;
 const MAX_SIZE = 12;
 
@@ -28,8 +34,8 @@ export default function CreatePage() {
   const [size, setSizeValue] = useState(6);
   const [sizeText, setSizeText] = useState("6");
   const [period, setPeriod] = useState<"week" | "month">("week");
-  const [cover, setCover] = useState<Cover>("full");
-  const [customText, setCustomText] = useState("300");
+  const [mode, setMode] = useState<PayoutMode>("Fixed");
+  const [bidShare, setBidShare] = useState<"quarter" | "half">("half");
   const [step, setStep] = useState<"create" | "join" | null>(null);
   const [createdId, setCreatedId] = useState<number | null>(null);
   const tx = useTx<unknown>();
@@ -37,19 +43,15 @@ export default function CreatePage() {
   const parsed = toUnits(amountText);
   const amountOk = parsed !== null && parsed > 0n && parsed <= 1_000_000n * 10_000_000n;
   const amount = amountOk ? parsed : null; // null until the input is valid; the preview shows nothing meanwhile
-  const collateral = useMemo(() => {
-    if (!amount) return null;
-    if (cover === "full") return fullCover(amount, size);
-    if (cover === "half") return fullCover(amount, size) / 2n;
-    return toUnits(customText);
-  }, [amount, cover, size, customText]);
+  // The creator takes seat 1: Fixed locks seat 1's requirement, Random and Bid lock the worst case, which is the same value.
+  const collateral = useMemo(() => (amount ? lockOnJoin({ amount, size, mode, members: [] }) : null), [amount, size, mode]);
   const sizeNum = Number(sizeText);
   const sizeOk = /^\d+$/.test(sizeText) && sizeNum >= MIN_SIZE && sizeNum <= MAX_SIZE;
   const valid = amount !== null && collateral !== null && sizeOk;
 
   const potUnits = amount ? amount * BigInt(size) : 0n;
-  const coveredRounds = amount && collateral !== null ? Number(collateral / amount) : 0;
   const seconds = period === "week" ? WEEK : MONTH;
+  const bidWindow = Math.floor(seconds / (bidShare === "half" ? 2 : 4));
 
   const setSize = (n: number) => (setSizeValue(n), setSizeText(String(n)));
   const onSizeText = (t: string) => {
@@ -66,7 +68,7 @@ export default function CreatePage() {
     let id = createdId;
     if (id === null) {
       setStep("create");
-      const made = await tx.run((on) => circlefi.create(who, { amount, collateral, size, period: seconds }, on));
+      const made = await tx.run((on) => circlefi.create(who, { amount, size, period: seconds, mode, bidWindow }, on));
       if (!made.ok) return;
       id = Number(made.value);
       saveCircleName(id, name);
@@ -163,36 +165,27 @@ export default function CreatePage() {
             />
           </Field>
 
-          <Field label="Collateral each member locks" hint="Returned at the end, minus missed rounds">
-            <Segmented
-              label="Collateral"
-              value={cover}
-              onChange={setCover}
-              options={[
-                { value: "full", label: "Full cover" },
-                { value: "half", label: "Half" },
-                { value: "custom", label: "Custom" },
-              ]}
-            />
-            {cover === "custom" ? (
-              <div className="flex h-12 items-center rounded-2xl border border-line-2 bg-ink-3 px-4 focus-within:border-gold">
-                <input
-                  inputMode="decimal"
-                  aria-label="Custom collateral in USDC"
-                  value={customText}
-                  onChange={(e) => setCustomText(e.target.value.replace(",", "."))}
-                  className="tnum w-full bg-transparent text-lg outline-none"
-                />
-                <span className="text-sm text-paper-2">USDC</span>
-              </div>
-            ) : (
-              <p className="tnum text-sm text-paper-2">
-                {collateral !== null && `${formatUnits(collateral)} USDC = `}
-                {cover === "full"
-                  ? `${collateral !== null ? "amount" : "Amount"} × members, so every missed round is covered.`
-                  : `${collateral !== null ? "half of amount" : "Half of amount"} × members; covers about half the rounds a member could miss.`}
-              </p>
-            )}
+          <Field label="Who receives the pot" hint="Chosen once, for the whole circle">
+            <Segmented label="Payout mode" value={mode} onChange={setMode} options={MODES.map(({ value, label }) => ({ value, label }))} />
+            <p className="text-sm text-paper-2">{MODES.find((m) => m.value === mode)!.line}</p>
+          </Field>
+
+          {mode === "Bid" && (
+            <Field label="Bidding is open for" hint="From the start of each round">
+              <Segmented
+                label="Bid window"
+                value={bidShare}
+                onChange={setBidShare}
+                options={[{ value: "quarter", label: `First quarter · ${days(seconds / 4)}` }, { value: "half", label: `First half · ${days(seconds / 2)}` }]}
+              />
+            </Field>
+          )}
+
+          <Field label="Collateral" hint="Falls with each seat; the rest is returned at the end">
+            <p className="tnum rounded-2xl bg-ink-3 px-4 py-3 text-sm text-paper-2 shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
+              collateral<sub>k</sub> = amount × (N − k) <span className="text-paper-3">= the payments you still owe after receiving the pot at seat k</span>
+            </p>
+            <CollateralTable amount={amount} size={size} mode={mode} />
           </Field>
 
           <div className="border-t border-line pt-8">
@@ -202,7 +195,7 @@ export default function CreatePage() {
                 : me ? "Create circle and take seat 1" : MOCK ? "Use demo wallet and create" : "Connect Freighter and create"}
             </Button>
             <p className="mt-3 text-sm text-paper-2">
-              Two approvals: one creates the circle, the second takes your seat and locks {collateral !== null ? `your ${formatUnits(collateral)} USDC` : "your"} collateral.
+              Two approvals: one creates the circle, the second takes your seat and locks {collateral !== null ? `${formatUnits(collateral)} USDC` : "your"} collateral{mode === "Fixed" ? " (seat 1 owes the most after being paid)" : " (the worst case, until your turn is known)"}.
             </p>
             <TxProgress status={tx.status} hash={tx.hash} error={tx.error} onRetry={() => (tx.reset(), void submit())} />
             {createdId !== null && (tx.status === "failed" || tx.status === "cancelled") && (
@@ -219,8 +212,7 @@ export default function CreatePage() {
           potUnits={potUnits}
           amount={amount}
           seconds={seconds}
-          coveredRounds={coveredRounds}
-          cover={cover}
+          mode={mode}
           collateral={collateral}
           currency={currency}
           setCurrency={setCurrency}
@@ -243,8 +235,8 @@ function StepButton({ label, children, ...p }: React.ComponentProps<"button"> & 
   );
 }
 
-function Preview({ size, potUnits, amount, seconds, coveredRounds, cover, collateral, currency, setCurrency }: {
-  size: number; potUnits: bigint; amount: bigint | null; seconds: number; coveredRounds: number; cover: Cover; collateral: bigint | null;
+function Preview({ size, potUnits, amount, seconds, mode, collateral, currency, setCurrency }: {
+  size: number; potUnits: bigint; amount: bigint | null; seconds: number; mode: PayoutMode; collateral: bigint | null;
   currency: Currency; setCurrency: (c: Currency) => void;
 }) {
   const { quote } = useCurrency();
@@ -258,7 +250,6 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, cover, collat
     state: i === 0 ? "idle" : "empty",
     receiver: false,
   }));
-  const covered = Math.min(coveredRounds, size);
 
   return (
     <aside aria-label="Preview" className="lg:sticky lg:top-24 lg:self-start">
@@ -328,18 +319,49 @@ function Preview({ size, potUnits, amount, seconds, coveredRounds, cover, collat
             <Shield className="mt-0.5 shrink-0 text-gold" />
             <p className="text-paper-2">
               {collateral === 0n ? (
-                <>No collateral: a member who skips makes that round’s pot smaller.</>
-              ) : covered >= size ? (
-                <>Collateral covers <span className="text-paper">every</span> round a member could miss, so each pot is paid in full.</>
-              ) : covered > 0 ? (
-                <>{cover === "half" ? "Half cover: " : ""}Collateral covers <span className="text-paper">{covered} missed {covered === 1 ? "round" : "rounds"}</span> per member. Past that, a pot can come up short.</>
+                <>With two members, seat 1 owes nothing after being paid, so no collateral is needed.</>
               ) : (
-                <>Collateral is less than one round, so a skipped round can leave a pot short.</>
+                <>
+                  You lock <span className="tnum text-paper">{formatUnits(collateral)} USDC</span> on joining
+                  {mode === "Fixed" ? ", the most of any seat. Later seats lock less, and the last seat locks nothing." : ", the worst case. Once your turn is known, the extra is released."}{" "}
+                  A missed payment is taken from it, so the pot stays full.
+                </>
               )}
             </p>
           </div>
         )}
       </div>
     </aside>
+  );
+}
+
+/** Seat-by-seat collateral for the chosen terms. */
+function CollateralTable({ amount, size, mode }: { amount: bigint | null; size: number; mode: PayoutMode }) {
+  if (!amount) return <p className="text-sm text-paper-3">Enter an amount to see each seat’s collateral.</p>;
+  return (
+    <div className="max-h-64 overflow-y-auto rounded-2xl border border-line">
+      <table className="tnum w-full text-sm">
+        <caption className="sr-only">Collateral by seat</caption>
+        <thead className="sticky top-0 bg-ink-2 text-xs text-paper-3">
+          <tr>
+            <th scope="col" className="px-4 py-2 text-left font-medium">Seat</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Locked on joining</th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">Owed after payout</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {Array.from({ length: size }, (_, i) => {
+            const need = requiredCollateral(amount, size, i + 1);
+            return (
+              <tr key={i}>
+                <th scope="row" className="px-4 py-2 text-left font-normal text-paper-2">{i + 1}</th>
+                <td className="px-4 py-2 text-right">{formatUnits(mode === "Fixed" ? need : requiredCollateral(amount, size, 1))}</td>
+                <td className="px-4 py-2 text-right text-paper-2">{formatUnits(need)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -1,17 +1,20 @@
 // The only module pages talk to. MOCK mode serves in-memory demo circles; live mode calls the
 // deployed Soroban contract through the generated bindings. Both implement `CircleFiImpl`.
 import { MOCK } from "./config";
-import type { Circle, CreateParams, LeaveResult, OnStatus, Payout, TxResult } from "./types";
+import type { Circle, CreateParams, LeaveResult, OnStatus, Payout, Reputation, TxResult } from "./types";
 
 export interface CircleFiImpl {
   list(): Promise<Circle[]>;
   get(id: number): Promise<Circle>;
   payouts(circle: Circle): Promise<Payout[]>;
+  reputation(address: string): Promise<Reputation>;
   create(creator: string, p: CreateParams, on: OnStatus): Promise<TxResult<number>>;
   join(id: number, member: string, on: OnStatus): Promise<TxResult>;
   /** Open circles only: gives up the seat and returns the member's locked collateral. */
   leave(id: number, member: string, on: OnStatus): Promise<TxResult<LeaveResult>>;
   contribute(id: number, member: string, on: OnStatus): Promise<TxResult>;
+  /** Bid mode: offer `discount` (base units) for this round's pot. */
+  bid(id: number, member: string, discount: bigint, on: OnStatus): Promise<TxResult>;
   /** Anyone may trigger a payout; `caller` signs and pays the fee. */
   payout(id: number, caller: string, on: OnStatus): Promise<TxResult<string>>;
   withdraw(id: number, member: string, on: OnStatus): Promise<TxResult<bigint>>;
@@ -31,10 +34,12 @@ export const circlefi = {
   list: () => impl().then((i) => i.list()),
   get: (id: number) => impl().then((i) => i.get(id)),
   payouts: (c: Circle) => impl().then((i) => i.payouts(c)),
+  reputation: (a: string) => impl().then((i) => i.reputation(a)),
   create: (creator: string, p: CreateParams, on: OnStatus) => impl().then((i) => i.create(creator, p, on)).then(changed),
   join: (id: number, member: string, on: OnStatus) => impl().then((i) => i.join(id, member, on)).then(changed),
   leave: (id: number, member: string, on: OnStatus) => impl().then((i) => i.leave(id, member, on)).then(changed),
   contribute: (id: number, member: string, on: OnStatus) => impl().then((i) => i.contribute(id, member, on)).then(changed),
+  bid: (id: number, member: string, discount: bigint, on: OnStatus) => impl().then((i) => i.bid(id, member, discount, on)).then(changed),
   payout: (id: number, caller: string, on: OnStatus) => impl().then((i) => i.payout(id, caller, on)).then(changed),
   withdraw: (id: number, member: string, on: OnStatus) => impl().then((i) => i.withdraw(id, member, on)).then(changed),
 };
@@ -53,6 +58,11 @@ const CONTRACT_ERRORS: Record<number, string> = {
   9: "Not everyone has paid and the deadline has not passed yet.",
   10: "Collateral can be withdrawn once the circle is done.",
   11: "You have no collateral left to withdraw.",
+  12: "In a fixed-order circle only the last member to join can leave, so nobody's seat changes.",
+  13: "Bidding only exists in Bid-mode circles.",
+  14: "Your bid must be higher than the current highest discount.",
+  15: "You already received a pot, so you can't bid again.",
+  16: "The bid window for this round has closed.",
 };
 
 export class CircleFiError extends Error {}
@@ -83,12 +93,20 @@ export function explainError(e: unknown): string {
 // ---------- derived state ----------
 
 export const pot = (c: Circle) => c.amount * BigInt(c.size);
-export const fullCover = (amount: bigint, size: number) => amount * BigInt(size);
+/** Payments a member still owes after receiving the pot at `position` (1-based): amount × (N − k). */
+export const requiredCollateral = (amount: bigint, size: number, position: number) => amount * BigInt(size - position);
+/** What a member locks on joining: their own seat's requirement in Fixed order, the worst case (seat 1) otherwise. */
+export const lockOnJoin = (c: { amount: bigint; size: number; mode: Circle["mode"]; members: unknown[] }) =>
+  requiredCollateral(c.amount, c.size, c.mode === "Fixed" ? c.members.length + 1 : 1);
 export const seatsLeft = (c: Circle) => c.size - c.members.length;
-export const receiver = (c: Circle) => (c.status === "Active" ? c.members[c.round] : undefined);
+/** Known in advance only in Fixed order; Random and Bid decide at payout time. */
+export const receiver = (c: Circle) => (c.status === "Active" && c.mode === "Fixed" ? c.members[c.round] : undefined);
 export const isMember = (c: Circle, me?: string | null) => !!me && c.members.includes(me);
 export const hasPaid = (c: Circle, me?: string | null) => !!me && c.paid.includes(me);
 export const deadlinePassed = (c: Circle, nowMs = Date.now()) => c.status === "Active" && nowMs >= c.deadline * 1000;
+/** Unix ms when bidding closes in the running round (Bid mode). */
+export const bidEnds = (c: Circle) => (c.deadline - c.period + c.bidWindow) * 1000;
+export const bidOpen = (c: Circle, nowMs = Date.now()) => c.status === "Active" && c.mode === "Bid" && nowMs < bidEnds(c);
 export const roundLabel = (c: Circle) => (c.status === "Done" ? `${c.size} of ${c.size}` : `${c.round + 1} of ${c.size}`);
 
 export type Action =
@@ -111,7 +129,7 @@ export function nextAction(c: Circle, me: string | null | undefined, nowMs = Dat
     return me ? { kind: "join" } : { kind: "connect" };
   }
   if (c.status === "Active") {
-    if (everyonePaid || deadlinePassed(c, nowMs)) return me ? { kind: "payout" } : { kind: "connect" };
+    if ((everyonePaid || deadlinePassed(c, nowMs)) && !bidOpen(c, nowMs)) return me ? { kind: "payout" } : { kind: "connect" };
     if (!me) return { kind: "connect" };
     if (!isMember(c, me)) return { kind: "paid-waiting" };
     return hasPaid(c, me) ? { kind: "paid-waiting" } : { kind: "pay" };

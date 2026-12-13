@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { hasPaid, isMember, pot, seatsLeft } from "@/lib/circlefi";
+import { hasPaid, isMember, lockOnJoin, pot, seatsLeft } from "@/lib/circlefi";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodLabel, relativeDate, toNumber } from "@/lib/format";
 import { circleName } from "@/lib/names";
 import type { Circle } from "@/lib/types";
-import { StatusChip } from "./circle-parts";
+import { MODE_LABEL, StatusChip } from "./circle-parts";
 import { Tilt } from "./depth";
 import { ArrowRight } from "./icons";
 import { useCurrency } from "./providers";
@@ -80,9 +80,9 @@ export function CircleCard({ c, me }: { c: Circle; me: string | null }) {
           <dd className="tnum text-xs text-paper-3">≈ {formatLocal(toNumber(pot(c)), currency, quote)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-paper-3">Collateral</dt>
-          <dd className="tnum mt-0.5 font-medium">{formatUnits(c.collateral)} <span className="text-paper-3">USDC</span></dd>
-          <dd className="text-xs text-paper-3">{c.collateral >= pot(c) ? "full cover" : "partial cover"}</dd>
+          <dt className="text-xs text-paper-3">Payout</dt>
+          <dd className="mt-0.5 font-medium">{MODE_LABEL[c.mode]}</dd>
+          <dd className="tnum text-xs text-paper-3">locks {formatUnits(lockOnJoin(c))} USDC</dd>
         </div>
       </dl>
 

@@ -20,48 +20,49 @@ The mechanism is identical everywhere. CircleFi replaces the trusted organiser w
 
 ## How it works
 
-```mermaid
-sequenceDiagram
-    participant C as Creator
-    participant M as Members (N)
-    participant K as CircleFi contract
-    C->>K: create(token, amount, collateral, size, period)
-    M->>K: join(id)  (locks collateral)
-    Note over K: Nth member joins → status Active, deadline = now + period
-    loop each round r = 0..N-1
-        M->>K: contribute(id)  (amount each)
-        Note over K: all paid OR deadline passed
-        K-->>K: slash collateral of non-payers, record in `defaulted`
-        M->>K: payout(id)  (anyone can call)
-        K->>M: pot → members[r]
-    end
-    Note over K: round == N → status Done
-    M->>K: withdraw(id)  (unslashed collateral back)
+1. The creator sets amount, size (2–50), round length and a **payout mode**, then takes seat 1.
+2. Members join and lock collateral. The last seat starts round 1.
+3. Each round everyone pays before the deadline. Anyone can then trigger `payout`: a missed payment is taken from the defaulter's collateral, so the pot is full, and the pot goes to that round's receiver.
+4. After the last round each member withdraws whatever collateral was not used.
+
+### Collateral formula
+
+The member who receives the pot in round *k* of *N* locks
+
+```
+collateral_k = amount × (N − k)
 ```
 
-Rules worth knowing:
-- `round` is 0-based and is also the index of that round's winner in join order. "Round 2" means two payouts are done.
-- A slash is at most `amount` per missed round, so a repeat defaulter's collateral can run out, and the pot is then smaller. Set `collateral >= size * amount` for full protection.
-- Contributions are rejected after the round deadline; `payout` before the deadline fails unless everyone has paid.
-- The contract's token balance is exactly 0 once every member has withdrawn (covered by tests).
-- Circle state lives in persistent storage; every write extends its TTL to 30 days. A circle untouched for >30 days on testnet can still expire.
+which is exactly the payments they still owe afterwards: the first receiver locks the most, the last receiver nothing. Read it with `required_collateral(circle_id, position)`. Example, 6 members, 100 USDC: 500, 400, 300, 200, 100, 0.
 
-## Contract interface
+### Payout modes (chosen at `create`)
+
+| Mode | Receiver | Collateral locked on `join` |
+|---|---|---|
+| `Fixed` | join order | exactly the seat's `collateral_k` |
+| `Random` | `env.prng()` among members not yet paid | worst case (seat 1); the extra is released the moment the member receives the pot |
+| `Bid` | chit-fund auction: during the bid window members not yet paid bid a discount; highest wins (ties: earliest bid). The winner gets pot − discount, the discount is split equally among all others (rounding dust stays with the winner). No bids → earliest member not yet paid | worst case (seat 1), released as above |
+
+### Reputation
+
+`reputation(address) -> { circles_completed, rounds_paid_on_time, defaults }`, stored per address in persistent storage and updated on every payment, default and circle completion (members with no default in that circle). The profile page shows it as a "savings credit history".
+
+### Contract interface
 
 | Function | Notes |
 |---|---|
-| `create(creator, token, amount, collateral, size, period) -> u32` | ids start at 1; `2 <= size <= 50`, `period` in seconds |
-| `join(id, member)` | locks `collateral`; the last seat flips the circle to Active |
-| `leave(id, member)` | only while Open; refunds collateral, keeps join order |
+| `create(creator, token, amount, size, period, mode, bid_window) -> u32` | `mode`: `Fixed \| Random \| Bid`; `bid_window` (1..=period s) only for Bid |
+| `required_collateral(id, position) -> i128` | `amount × (size − position)`, position 1-based |
+| `join(id, member)` / `leave(id, member)` | `leave` only while Open; in Fixed only the last joiner may leave |
 | `contribute(id, member)` | pays `amount` for the current round |
-| `payout(id) -> Address` | anyone; returns the winner |
-| `withdraw(id, member) -> i128` | only when Done; returns unslashed collateral |
-| `get(id) -> Circle` | `token, amount, collateral, size, period, status (Open/Active/Done), round, deadline, members, locked, paid, defaulted` |
-| `list(start, limit) -> Vec<(u32, Circle)>` | up to 50 circles with id ≥ `start`; the UI filters on `status` |
+| `bid(id, member, discount)` | Bid mode, inside the bid window, must beat the current bid |
+| `payout(id) -> Address` | anyone; Bid mode also needs the window closed |
+| `withdraw(id, member) -> i128` | only when Done; returns unused collateral |
+| `get(id)`, `round_info(id, round)`, `reputation(who)`, `list(start, limit)` | reads |
 
-Events: `("created",) → id` · `("joined", id) → member` · `("left", id) → member` · `("paid", id, round) → member` · `("payout", id, round) → (winner, pot)`
+Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bid_placed`, `payout (winner, pot, discount)`, `unlocked`, `withdrawn`.
 
-Errors (contract error codes): `1 NotFound, 2 BadParams, 3 NotOpen, 4 AlreadyJoined, 5 NotActive, 6 NotMember, 7 AlreadyPaid, 8 TooLate, 9 TooEarly, 10 NotDone, 11 NothingToWithdraw`.
+Known limits: a seat that locks 0 (the last receiver) cannot cover a missed payment, so that round's pot is short; Soroban's PRNG is not an unbiasable randomness beacon, so Random mode suits friends, not adversarial stakes.
 
 ## Web app
 
@@ -74,7 +75,7 @@ cd web && cp .env.example .env.local && npm install && npm run dev
 ## Run, test, deploy
 
 ```bash
-cargo test                          # 9 contract tests
+cargo test                          # 14 contract tests
 stellar contract build              # -> target/wasm32v1-none/release/circle.wasm
 
 # deploy (uses stellar CLI identities; no secret keys in the repo)
@@ -94,6 +95,12 @@ cp .env.example .env                # public ids only
 # FX helper demo
 (cd packages/circlefi-fx && npm install && npm run demo)
 ```
+
+## Demo steps
+
+- **No setup:** open `/demo` and press *Run the sample circle*. A server route signs with four seeded testnet wallets and runs one round on testnet in about two minutes: four members join, two bid, one skips, collateral covers the skip, the payout splits the discount. Every step links to Stellar Expert. Needs `DEMO_SECRETS` in the server env (see `web/.env.example`).
+- **UI tour:** the site runs on simulated data by default (`NEXT_PUBLIC_MOCK=true`). Open a Bid circle such as `/circle/16`, connect the demo wallet and place a bid.
+- **Live:** `NEXT_PUBLIC_MOCK=false` with Freighter on testnet; `./scripts/seed.sh` creates sample circles.
 
 ## Stellar tools used
 
@@ -116,10 +123,10 @@ cp .env.example .env                # public ids only
 
 | | |
 |---|---|
-| CircleFi contract | `CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M` |
+| CircleFi contract | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
 | tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
 | Website | https://circlefi-lyart.vercel.app |
-| Explorer | https://lab.stellar.org/r/testnet/contract/CCV2IDRT7Z3OOD6RMFAQ7YF5ULKL3YRY3KLJOD5O4SGBSAM45HZBYV6M |
+| Explorer | https://stellar.expert/explorer/testnet/contract/CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR |
 
 Testnet is reset periodically; redeploy and rerun `scripts/seed.sh` after a reset, then update `.env.example`.
 

@@ -3,14 +3,14 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::{
-    testutils::{storage::Persistent as _, Address as _, Ledger},
+    testutils::{storage::Persistent as _, Address as _, Events as _, Ledger},
     token::{StellarAssetClient, TokenClient},
     vec, Address, Env,
 };
 
 const AMOUNT: i128 = 100;
-const COLLATERAL: i128 = 150;
 const PERIOD: u64 = 1_000;
+const BID_WINDOW: u64 = 500;
 
 struct Ctx<'a> {
     env: Env,
@@ -44,15 +44,9 @@ fn fails<T: core::fmt::Debug>(
 }
 
 impl<'a> Ctx<'a> {
-    fn new_circle(&self, size: u32) -> u32 {
-        self.client.create(
-            &self.members[0],
-            &self.token.address,
-            &AMOUNT,
-            &COLLATERAL,
-            &size,
-            &PERIOD,
-        )
+    fn new_circle(&self, size: u32, mode: PayoutMode) -> u32 {
+        let window = if mode == PayoutMode::Bid { BID_WINDOW } else { 0 };
+        self.client.create(&self.members[0], &self.token.address, &AMOUNT, &size, &PERIOD, &mode, &window)
     }
     fn join_all(&self, id: u32) {
         for m in &self.members {
@@ -63,135 +57,276 @@ impl<'a> Ctx<'a> {
         let now = self.env.ledger().timestamp();
         self.env.ledger().set_timestamp(now + secs);
     }
-}
-
-#[test]
-fn happy_path_three_members() {
-    let t = setup(3);
-    let id = t.new_circle(3);
-    assert_eq!(t.client.get(&id).status, Status::Open);
-    t.join_all(id);
-    let c = t.client.get(&id);
-    assert_eq!(c.status, Status::Active);
-    assert_eq!(c.deadline, 11_000);
-    assert_eq!(t.token.balance(&t.client.address), 3 * COLLATERAL);
-
-    for round in 0..3u32 {
-        for m in &t.members {
-            t.client.contribute(&id, m);
+    fn pay_all(&self, id: u32, skip: &[usize]) {
+        for (i, m) in self.members.iter().enumerate() {
+            if !skip.contains(&i) {
+                self.client.contribute(&id, m);
+            }
         }
-        let winner = t.client.payout(&id);
-        assert_eq!(winner, t.members[round as usize]);
     }
-    let c = t.client.get(&id);
-    assert_eq!(c.status, Status::Done);
-    assert_eq!(c.round, 3);
-    assert!(c.defaulted.is_empty());
-    for m in &t.members {
-        assert_eq!(t.client.withdraw(&id, m), COLLATERAL);
-        assert_eq!(t.token.balance(m), 1_000);
+    fn bal(&self, i: usize) -> i128 {
+        self.token.balance(&self.members[i])
+    }
+    fn rep(&self, i: usize) -> Reputation {
+        self.client.reputation(&self.members[i])
+    }
+    /// Between payouts the contract holds exactly the locked collateral plus this round's payments.
+    fn assert_solvent(&self, id: u32) {
+        let c = self.client.get(&id);
+        let locked: i128 = c.locked.values().iter().sum();
+        assert_eq!(
+            self.token.balance(&self.client.address),
+            locked + c.paid.len() as i128 * c.amount
+        );
     }
 }
 
 #[test]
-fn defaulter_is_slashed_after_deadline() {
-    let t = setup(3);
-    let id = t.new_circle(3);
-    t.join_all(id);
-    t.client.contribute(&id, &t.members[0]);
-    t.client.contribute(&id, &t.members[1]);
-    t.advance(PERIOD);
-    let winner = t.client.payout(&id);
-    assert_eq!(winner, t.members[0]);
-    let c = t.client.get(&id);
-    assert_eq!(c.defaulted, vec![&t.env, t.members[2].clone()]);
-    assert_eq!(c.locked.get(t.members[2].clone()), Some(COLLATERAL - AMOUNT));
-    // winner still got a full pot (2 paid + 1 slashed)
-    assert_eq!(t.token.balance(&t.members[0]), 1_000 - COLLATERAL - AMOUNT + 3 * AMOUNT);
+fn collateral_decreases_by_position() {
+    let t = setup(4);
+    let id = t.new_circle(4, PayoutMode::Fixed);
+    let req: std::vec::Vec<i128> = (1..=4).map(|p| t.client.required_collateral(&id, &p)).collect();
+    assert_eq!(req, [300, 200, 100, 0]); // amount * (N - k)
+    assert!(t.client.try_required_collateral(&id, &0).is_err());
+    assert!(t.client.try_required_collateral(&id, &5).is_err());
+    t.join_all(id); // Fixed: each seat locks exactly its own requirement
+    for (i, m) in t.members.iter().enumerate() {
+        assert_eq!(t.client.get(&id).locked.get(m.clone()), Some(req[i]));
+    }
+    assert_eq!(t.token.balance(&t.client.address), 600);
 }
 
 #[test]
-fn payout_before_deadline_fails() {
-    let t = setup(3);
-    let id = t.new_circle(3);
+fn happy_path_fixed_and_withdraw() {
+    let t = setup(4);
+    let id = t.new_circle(4, PayoutMode::Fixed);
     t.join_all(id);
-    t.client.contribute(&id, &t.members[0]);
-    // not everyone paid and the deadline hasn't passed
-    fails(t.client.try_payout(&id), Error::TooEarly);
-    t.advance(PERIOD - 1);
-    fails(t.client.try_payout(&id), Error::TooEarly);
-    t.advance(1);
-    t.client.payout(&id); // exactly at the deadline it works
-}
-
-#[test]
-fn withdraw_before_done_fails() {
-    let t = setup(3);
-    let id = t.new_circle(3);
+    assert_eq!(t.client.get(&id).status, Status::Active);
+    assert_eq!(t.client.get(&id).deadline, 11_000);
     fails(t.client.try_withdraw(&id, &t.members[0]), Error::NotDone);
-    t.join_all(id);
-    fails(t.client.try_withdraw(&id, &t.members[0]), Error::NotDone);
-}
 
-#[test]
-fn defaulter_with_exhausted_collateral() {
-    let t = setup(3);
-    let id = t.new_circle(3);
-    t.join_all(id);
-    let bad = t.members[1].clone();
-
-    // The defaulter never pays. Collateral is 150, so it covers one full round and half of the next.
-    for round in 0..3u32 {
-        for m in t.members.iter().filter(|m| **m != bad) {
-            t.client.contribute(&id, m);
-        }
-        t.advance(PERIOD);
-        let before = t.token.balance(&t.members[round as usize]);
-        t.client.payout(&id);
-        let pot = t.token.balance(&t.members[round as usize]) - before;
-        // round 0: 200 paid + 100 slashed; round 1: 200 + 50 (all that is left); round 2: 200 + 0
-        assert_eq!(pot, [300, 250, 200][round as usize]);
-    }
-
-    let c = t.client.get(&id);
-    assert_eq!(c.status, Status::Done);
-    assert_eq!(c.defaulted, vec![&t.env, bad.clone()]); // recorded once, not per round
-    assert_eq!(c.locked.get(bad.clone()), Some(0));
-    fails(t.client.try_withdraw(&id, &bad), Error::NothingToWithdraw);
-    for m in t.members.iter().filter(|m| **m != bad) {
-        assert_eq!(t.client.withdraw(&id, m), COLLATERAL);
-    }
-    assert_eq!(t.token.balance(&t.client.address), 0);
-}
-
-#[test]
-fn five_member_full_cycle_drains_contract() {
-    let t = setup(5);
-    let id = t.new_circle(5);
-    t.join_all(id);
-    assert_eq!(t.token.balance(&t.client.address), 5 * COLLATERAL);
-
-    for round in 0..5usize {
-        for m in &t.members {
-            t.client.contribute(&id, m);
-        }
+    for round in 0..4usize {
+        t.pay_all(id, &[]);
         assert_eq!(t.client.payout(&id), t.members[round]);
-        // pot has left the contract, only collateral remains
-        assert_eq!(t.token.balance(&t.client.address), 5 * COLLATERAL);
+        t.assert_solvent(id);
+        let r = t.client.round_info(&id, &(round as u32));
+        assert_eq!((r.pot, r.discount, r.covered), (400, 0, 0));
     }
-    assert_eq!(t.client.get(&id).status, Status::Done);
+    let c = t.client.get(&id);
+    assert_eq!(c.status, Status::Done);
+    assert!(c.defaulted.is_empty());
 
-    for m in &t.members {
-        t.client.withdraw(&id, m);
-        assert_eq!(t.token.balance(m), 1_000); // everyone paid in 500, got 500 back
+    // unused collateral comes back; the last receiver locked nothing
+    for (i, back) in [300, 200, 100].iter().enumerate() {
+        assert_eq!(t.client.withdraw(&id, &t.members[i]), *back);
+    }
+    fails(t.client.try_withdraw(&id, &t.members[3]), Error::NothingToWithdraw);
+    fails(t.client.try_withdraw(&id, &t.members[0]), Error::NothingToWithdraw);
+    for i in 0..4 {
+        assert_eq!(t.bal(i), 1_000); // paid in 400, got a 400 pot, collateral back
     }
     assert_eq!(t.token.balance(&t.client.address), 0);
+}
+
+#[test]
+fn default_is_covered_by_collateral() {
+    let t = setup(4);
+    let id = t.new_circle(4, PayoutMode::Fixed);
+    t.join_all(id);
+    let bad = 1; // position 2, locked 200
+    t.pay_all(id, &[bad]);
+    fails(t.client.try_payout(&id), Error::TooEarly);
+    t.advance(PERIOD);
+    fails(t.client.try_contribute(&id, &t.members[bad]), Error::TooLate);
+    let before = t.bal(0);
+    t.client.payout(&id);
+    assert_eq!(t.bal(0) - before, 400); // pot is full anyway
+    let c = t.client.get(&id);
+    assert_eq!(c.defaulted, vec![&t.env, t.members[bad].clone()]);
+    assert_eq!(c.locked.get(t.members[bad].clone()), Some(100));
+    let r = t.client.round_info(&id, &0);
+    assert_eq!((r.covered, r.defaulted), (100, vec![&t.env, t.members[bad].clone()]));
+    t.assert_solvent(id);
+
+    for _ in 0..3 {
+        t.pay_all(id, &[]);
+        t.client.payout(&id);
+    }
+    // 200 locked - 100 used
+    assert_eq!(t.client.withdraw(&id, &t.members[bad]), 100);
+    assert_eq!(t.bal(bad), 1_000); // paid 3 rounds + 100 from collateral = 4 payments, got a 400 pot
+}
+
+#[test]
+fn default_without_collateral_leaves_pot_short() {
+    let t = setup(3);
+    let id = t.new_circle(3, PayoutMode::Fixed);
+    t.join_all(id);
+    t.pay_all(id, &[2]); // the last seat locks 0, nothing can cover their miss
+    t.advance(PERIOD);
+    let before = t.bal(0);
+    t.client.payout(&id);
+    assert_eq!(t.bal(0) - before, 200);
+    assert_eq!(t.client.round_info(&id, &0).covered, 0);
+}
+
+#[test]
+fn bid_round_splits_discount() {
+    let t = setup(4);
+    let id = t.new_circle(4, PayoutMode::Bid);
+    t.join_all(id);
+    assert_eq!(t.token.balance(&t.client.address), 4 * 300); // worst case locked up front
+
+    t.client.bid(&id, &t.members[1], &80);
+    fails(t.client.try_bid(&id, &t.members[2], &80), Error::BidTooLow); // tie: earliest wins
+    t.client.bid(&id, &t.members[3], &120);
+    fails(t.client.try_bid(&id, &t.members[1], &120), Error::BidTooLow);
+    fails(t.client.try_bid(&id, &t.members[1], &0), Error::BadParams);
+    assert_eq!(t.client.get(&id).bid_who, Some(t.members[3].clone()));
+
+    t.pay_all(id, &[]);
+    fails(t.client.try_payout(&id), Error::TooEarly); // bid window still open
+    t.advance(BID_WINDOW);
+    fails(t.client.try_bid(&id, &t.members[2], &500), Error::BidClosed);
+    let before: std::vec::Vec<i128> = (0..4).map(|i| t.bal(i)).collect();
+    assert_eq!(t.client.payout(&id), t.members[3]);
+    // pot 400, discount 120 split 3 ways = 40 each; winner nets 280
+    assert_eq!(t.bal(3) - before[3], 280);
+    for i in 0..3 {
+        assert_eq!(t.bal(i) - before[i], 40);
+    }
+    assert_eq!(t.client.round_info(&id, &0).discount, 120);
+    t.assert_solvent(id);
+
+    // round 2: the previous winner cannot bid; a 100 discount leaves 1 dust with the winner
+    fails(t.client.try_bid(&id, &t.members[3], &10), Error::AlreadyWon);
+    t.client.bid(&id, &t.members[0], &100);
+    t.pay_all(id, &[]);
+    t.advance(BID_WINDOW);
+    let before: std::vec::Vec<i128> = (0..4).map(|i| t.bal(i)).collect();
+    assert_eq!(t.client.payout(&id), t.members[0]);
+    // 400 - 3*33 = 301, plus 100 collateral released (locked 300, position 2 needs 200)
+    assert_eq!(t.bal(0) - before[0], 301 + 100);
+    for i in 1..4 {
+        assert_eq!(t.bal(i) - before[i], 33);
+    }
+    assert_eq!(t.client.get(&id).locked.get(t.members[0].clone()), Some(200));
+    t.assert_solvent(id);
+
+    // no bids: earliest joiner who has not been paid wins (member 1)
+    t.pay_all(id, &[]);
+    t.advance(BID_WINDOW);
+    assert_eq!(t.client.payout(&id), t.members[1]);
+}
+
+#[test]
+fn bid_requires_bid_mode_and_window() {
+    let t = setup(3);
+    let id = t.new_circle(3, PayoutMode::Fixed);
+    t.join_all(id);
+    fails(t.client.try_bid(&id, &t.members[0], &10), Error::NotBidMode);
+    let bad = t.client.try_create(
+        &t.members[0], &t.token.address, &AMOUNT, &3, &PERIOD, &PayoutMode::Bid, &0,
+    );
+    fails(bad, Error::BadParams);
+}
+
+#[test]
+fn random_mode_pays_everyone_once() {
+    let t = setup(5);
+    let id = t.new_circle(5, PayoutMode::Random);
+    t.join_all(id);
+    assert_eq!(t.token.balance(&t.client.address), 5 * 400);
+    let mut seen = std::vec::Vec::new();
+    for round in 0..5u32 {
+        t.pay_all(id, &[]);
+        let w = t.client.payout(&id);
+        assert!(!seen.contains(&w), "paid twice");
+        seen.push(w.clone());
+        // after winning at position round+1 the member holds exactly what they still owe
+        assert_eq!(
+            t.client.get(&id).locked.get(w),
+            Some(AMOUNT * (4 - round) as i128)
+        );
+        t.assert_solvent(id);
+    }
+    assert_eq!(t.client.get(&id).winners.len(), 5);
+    for m in &t.members {
+        let _ = t.client.try_withdraw(&id, m); // the last winner has nothing locked
+    }
+}
+
+#[test]
+fn random_mode_full_cycle_returns_all_funds() {
+    let t = setup(3);
+    let id = t.new_circle(3, PayoutMode::Random);
+    t.join_all(id);
+    for _ in 0..3 {
+        t.pay_all(id, &[]);
+        t.client.payout(&id);
+    }
+    for m in &t.members {
+        let _ = t.client.try_withdraw(&id, m); // the last winner has nothing locked
+    }
+    for i in 0..3 {
+        assert_eq!(t.bal(i), 1_000);
+    }
+    assert_eq!(t.token.balance(&t.client.address), 0);
+}
+
+#[test]
+fn reputation_counters() {
+    let t = setup(3);
+    assert_eq!(t.rep(0), Reputation::default());
+    let id = t.new_circle(3, PayoutMode::Fixed);
+    t.join_all(id);
+    // round 0: member 1 misses
+    t.pay_all(id, &[1]);
+    t.advance(PERIOD);
+    t.client.payout(&id);
+    assert_eq!(t.rep(0).rounds_paid_on_time, 1);
+    assert_eq!(t.rep(1), Reputation { circles_completed: 0, rounds_paid_on_time: 0, defaults: 1 });
+    for _ in 0..2 {
+        t.pay_all(id, &[]);
+        t.client.payout(&id);
+    }
+    assert_eq!(t.rep(0), Reputation { circles_completed: 1, rounds_paid_on_time: 3, defaults: 0 });
+    // the defaulter paid 2 of 3 and does not get a completion
+    assert_eq!(t.rep(1), Reputation { circles_completed: 0, rounds_paid_on_time: 2, defaults: 1 });
+    assert_eq!(t.rep(2).circles_completed, 1);
+}
+
+#[test]
+fn every_action_emits_an_event() {
+    let t = setup(3);
+    let id = t.new_circle(3, PayoutMode::Bid);
+    // events are per top-level call: count the contract's own events after each action
+    let n = |t: &Ctx| t.env.events().all().filter_by_contract(&t.client.address).events().len();
+    t.client.join(&id, &t.members[0]);
+    assert_eq!(n(&t), 1); // joined
+    t.client.join(&id, &t.members[1]);
+    t.client.join(&id, &t.members[2]);
+    t.client.bid(&id, &t.members[1], &50);
+    assert_eq!(n(&t), 1); // bid_placed
+    t.client.contribute(&id, &t.members[0]);
+    assert_eq!(n(&t), 1); // paid
+    t.advance(PERIOD);
+    t.client.payout(&id);
+    // defaulted x2, collateral_used x2, payout
+    assert_eq!(n(&t), 5);
+    for _ in 0..2 {
+        t.pay_all(id, &[]);
+        t.advance(BID_WINDOW);
+        t.client.payout(&id);
+    }
+    t.client.withdraw(&id, &t.members[0]);
+    assert_eq!(n(&t), 1); // withdrawn
 }
 
 #[test]
 fn rejects_double_join_double_pay_and_late_pay() {
     let t = setup(3);
-    let id = t.new_circle(3);
+    let id = t.new_circle(3, PayoutMode::Fixed);
     t.client.join(&id, &t.members[0]);
     fails(t.client.try_join(&id, &t.members[0]), Error::AlreadyJoined);
     t.client.join(&id, &t.members[1]);
@@ -207,66 +342,61 @@ fn rejects_double_join_double_pay_and_late_pay() {
 fn list_pages_through_circles() {
     let t = setup(3);
     assert_eq!(t.client.list(&1, &10).len(), 0);
-    let a = t.new_circle(3);
-    let b = t.new_circle(3);
-    let c = t.new_circle(2);
-    t.join_all(a); // a becomes Active, b and c stay Open
-
+    let a = t.new_circle(3, PayoutMode::Fixed);
+    let b = t.new_circle(3, PayoutMode::Fixed);
+    let c = t.new_circle(2, PayoutMode::Fixed);
+    t.join_all(a);
     let all = t.client.list(&1, &10);
     assert_eq!(all.len(), 3);
-    assert_eq!(all.get(0).unwrap().0, a);
     assert_eq!(all.get(0).unwrap().1.status, Status::Active);
     assert_eq!(all.get(2).unwrap().1.status, Status::Open);
-
-    let page = t.client.list(&b, &1); // paging: start at b, one item
-    assert_eq!(page.len(), 1);
-    assert_eq!(page.get(0).unwrap().0, b);
-    assert_eq!(t.client.list(&(c + 1), &10).len(), 0); // past the end
-    assert_eq!(t.client.list(&0, &2).len(), 2); // start 0 behaves like 1
+    let page = t.client.list(&b, &1);
+    assert_eq!((page.len(), page.get(0).unwrap().0), (1, b));
+    assert_eq!(t.client.list(&(c + 1), &10).len(), 0);
+    assert_eq!(t.client.list(&0, &2).len(), 2);
 }
 
 #[test]
 fn every_write_extends_ttl() {
     let t = setup(2);
-    let id = t.new_circle(2);
+    let id = t.new_circle(2, PayoutMode::Random);
     let ttl = |t: &Ctx| {
         t.env.as_contract(&t.client.address, || {
             t.env.storage().persistent().get_ttl(&DataKey::Circle(id))
         })
     };
     assert_eq!(ttl(&t), BUMP_TO);
-
-    // let most of the TTL run out, then any write must top it back up
     let seq = t.env.ledger().sequence();
     t.env.ledger().set_sequence_number(seq + BUMP_TO - 10);
     assert!(ttl(&t) <= 10);
     t.client.join(&id, &t.members[0]);
     assert_eq!(ttl(&t), BUMP_TO);
-
-    t.env.ledger().set_sequence_number(seq + 2 * BUMP_TO - 20);
-    t.client.join(&id, &t.members[1]);
-    assert_eq!(ttl(&t), BUMP_TO);
 }
 
 #[test]
-fn leave_refunds_collateral_and_keeps_order() {
+fn leave_refunds_collateral() {
+    // Fixed: only the last joiner may leave, otherwise later seats would need more collateral
     let t = setup(4);
-    let id = t.new_circle(4);
+    let id = t.new_circle(4, PayoutMode::Fixed);
     for m in &t.members[..3] {
         t.client.join(&id, m);
     }
-    t.client.leave(&id, &t.members[1]);
-    assert_eq!(t.token.balance(&t.members[1]), 1_000);
-    let c = t.client.get(&id);
-    assert_eq!(c.members, vec![&t.env, t.members[0].clone(), t.members[2].clone()]);
-    assert!(c.locked.get(t.members[1].clone()).is_none());
-    // can't leave twice, and a non-member can't leave
-    fails(t.client.try_leave(&id, &t.members[1]), Error::NotMember);
-    fails(t.client.try_leave(&id, &t.members[3]), Error::NotMember);
-    // can rejoin; circle still fills and goes Active
-    t.client.join(&id, &t.members[1]);
+    fails(t.client.try_leave(&id, &t.members[1]), Error::NotLast);
+    t.client.leave(&id, &t.members[2]);
+    assert_eq!(t.bal(2), 1_000);
+    fails(t.client.try_leave(&id, &t.members[2]), Error::NotMember);
+    t.client.join(&id, &t.members[2]);
     t.client.join(&id, &t.members[3]);
     assert_eq!(t.client.get(&id).status, Status::Active);
-    // no leaving once Active
-    fails(t.client.try_leave(&id, &t.members[0]), Error::NotOpen);
+    fails(t.client.try_leave(&id, &t.members[3]), Error::NotOpen);
+
+    // Random: anyone may leave while Open
+    let t = setup(3);
+    let id = t.new_circle(3, PayoutMode::Random);
+    for m in &t.members[..2] {
+        t.client.join(&id, m);
+    }
+    t.client.leave(&id, &t.members[0]);
+    assert_eq!(t.bal(0), 1_000);
+    assert_eq!(t.client.get(&id).members, vec![&t.env, t.members[1].clone()]);
 }

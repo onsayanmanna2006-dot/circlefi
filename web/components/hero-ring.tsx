@@ -82,6 +82,18 @@ export function HeroRing() {
     defaulted: i === SKIPPER && (f.round > SKIP_ROUND || f.states[SKIPPER] === "covered"),
   }));
 
+  // Diego sits in seat 4 of 6, so his collateral is 100 × (6 − 4) = 200. In round 3 it fills in for the 100 he skipped.
+  const collateral = AMOUNT * (N - (SKIPPER + 1));
+  const skipRound = f.round === SKIP_ROUND;
+  const filled = (skipRound && f.states[SKIPPER] === "covered") || f.round > SKIP_ROUND ? AMOUNT : 0;
+  const note = !skipRound
+    ? "Everyone pays 100 USDC; one member takes the pot"
+    : f.paying
+      ? "The pot still pays out in full"
+      : filled
+        ? "Diego’s collateral covers his 100 USDC"
+        : "Diego has not paid round 3";
+
   return (
     <div>
       <RingStage
@@ -104,6 +116,27 @@ export function HeroRing() {
           </>
         }
       />
+      <div className="mx-auto mt-3 max-w-xs text-center" aria-hidden>
+        <p className="h-5 text-sm text-paper-2">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span key={note} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className="inline-block">
+              {note}
+            </motion.span>
+          </AnimatePresence>
+        </p>
+        <div className="mt-2 flex items-center gap-3 text-[11px] text-paper-3">
+          <span className="shrink-0">Diego’s collateral</span>
+          <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-ink-3 shadow-[inset_0_1px_2px_rgb(0_0_0/0.6)]">
+            <motion.span
+              className="absolute inset-y-0 left-0 rounded-full bg-coral"
+              initial={false}
+              animate={{ width: `${(filled / collateral) * 100}%` }}
+              transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+            />
+          </span>
+          <span className="tnum shrink-0">{filled} / {collateral} used</span>
+        </div>
+      </div>
     </div>
   );
 }
