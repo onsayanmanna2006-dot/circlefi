@@ -21,7 +21,7 @@ export function Header() {
   const path = usePathname();
   // One <nav> for every breakpoint: inline beside the logo from md up, a full-width second row below.
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-ink/80 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-paper bg-ink">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center px-5 sm:px-8 md:gap-6">
         <Link href="/" aria-label="CircleFi home" className="flex h-16 items-center rounded-md">
           <Wordmark />
@@ -102,7 +102,7 @@ function WalletButton() {
         <span className="tnum font-medium">{shortAddr(address)}</span>
       </button>
       {open && (
-        <div className="absolute right-0 top-12 w-64 rounded-2xl border border-line-2 bg-ink-2 p-2 shadow-[0_24px_48px_-16px_rgb(0_0_0/0.7)]">
+        <div className="absolute right-0 top-12 w-64 rounded-2xl border border-line-2 bg-ink-2 p-2">
           <p className="px-3 pb-2 pt-1.5 text-xs text-paper-3">
             {MOCK ? "Demo wallet (no real funds)" : "Freighter · Testnet"}
           </p>
@@ -119,7 +119,7 @@ function WalletButton() {
 
 export function Footer() {
   return (
-    <footer className="mt-32 border-t border-line">
+    <footer className="mt-32 border-t border-paper">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 text-sm text-paper-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <p>
           <span className="display text-xl text-paper-2">CircleFi</span>

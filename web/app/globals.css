@@ -1,55 +1,71 @@
 @import "tailwindcss";
 
+/*
+ * Scientific plate: white paper, one ink, two accent inks.
+ * Token names are historical: "ink" is the page, "paper" is the text, "gold" is prussian, "coral" is carmine.
+ */
 @theme {
-  --color-ink: #0c0b09;          /* lacquered table at night */
-  --color-ink-2: #13110e;        /* raised surfaces */
-  --color-ink-3: #1b1814;        /* inputs, wells */
-  --color-line: rgb(244 226 190 / 0.09);
-  --color-line-2: rgb(244 226 190 / 0.16);
-  --color-paper: #f3ede2;        /* primary text */
-  --color-paper-2: #b3aa9a;      /* secondary text, 8.6:1 on ink */
-  --color-paper-3: #8a8172;      /* tertiary, 5.1:1 on ink */
-  --color-gold: #e9b44c;         /* the pot, money, primary action */
-  --color-gold-2: #f6cf7d;
-  --color-gold-deep: #8a6420;
-  --color-verdigris: #6fb7c8;    /* paid, links: the cool secondary */
-  --color-verdigris-deep: #23505b;
-  --color-coral: #f0806b;        /* defaulted / collateral used */
+  --color-ink: #ffffff;          /* page */
+  --color-ink-2: #f6f6f4;        /* panel */
+  --color-ink-3: #eeeeeb;        /* inputs, wells */
+  --color-line: #dfe1e6;         /* hairlines */
+  --color-line-2: #c6c9d0;
+  --color-paper: #10131a;        /* ink: text and rules */
+  --color-paper-2: #5b6170;      /* muted */
+  --color-paper-3: #6b7180;      /* tertiary, 4.9:1 on white */
+  --color-gold: #0b4f8a;         /* prussian: payments, the pot, receivers */
+  --color-gold-2: #0b4f8a;
+  --color-gold-deep: #083b67;
+  --color-verdigris: #0b4f8a;    /* paid: same ink as payments */
+  --color-verdigris-deep: #083b67;
+  --color-coral: #c1121f;        /* carmine: collateral, skips */
+  --color-band: #0b4f8a;         /* the full prussian band; stays deep in dark mode for white text */
+  --color-spent: #9aa3b5;        /* a seat that has already received */
 
-  --font-display: var(--font-instrument), var(--font-deva-serif), "Times New Roman", serif;
-  --font-sans: var(--font-inter), var(--font-deva-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-literata), var(--font-deva-serif), Georgia, serif;
+  --font-sans: var(--font-literata), var(--font-deva-serif), Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Depth: light comes from above, shadows fall down and are warm-black, never coloured halos. */
-  --shadow-1: 0 1px 0 rgb(255 240 210 / 0.05) inset, 0 6px 16px -8px rgb(0 0 0 / 0.6);
-  --shadow-2: 0 1px 0 rgb(255 240 210 / 0.07) inset, 0 18px 40px -18px rgb(0 0 0 / 0.75), 0 2px 6px -2px rgb(0 0 0 / 0.5);
-  --shadow-3: 0 1px 0 rgb(255 240 210 / 0.09) inset, 0 40px 80px -30px rgb(0 0 0 / 0.85), 0 8px 20px -10px rgb(0 0 0 / 0.6);
+  /* Flat plate: rules, not shadows. */
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ink: #0f1217;
+    --color-ink-2: #161a21;
+    --color-ink-3: #1d222b;
+    --color-line: #2a2f39;
+    --color-line-2: #3d4350;
+    --color-paper: #eceef3;
+    --color-paper-2: #a3a9b6;
+    --color-paper-3: #8e94a1;
+    --color-gold: #4f9be0;
+    --color-gold-2: #4f9be0;
+    --color-gold-deep: #2f74b3;
+    --color-verdigris: #4f9be0;
+    --color-coral: #ec4a55;      /* carmine lifted so small text stays legible on the dark page */
+    --color-spent: #5d6576;
+  }
 }
 
 @layer base {
   html {
     background: var(--color-ink);
     color: var(--color-paper);
-    color-scheme: dark;
+    color-scheme: light dark;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
   body {
     font-family: var(--font-sans);
+    font-size: 17px;
+    line-height: 1.55;
     min-height: 100dvh;
-    font-feature-settings: "cv11", "ss01";
-  }
-  /* Soft film grain over everything; fixed so it does not scroll. */
-  body::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 60;
-    opacity: 0.07;
-    mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .85  0 0 0 1.1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   }
   ::selection {
     background: var(--color-gold);
@@ -87,31 +103,28 @@
   }
 }
 
+/* Numbers are set in IBM Plex Mono; nothing else is. */
 @utility tnum {
+  font-family: var(--font-mono);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 @utility display {
   font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.015em;
-  line-height: 0.98;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
 }
 
-/* A lacquered panel: faint top light, darker foot, soft drop shadow. */
+/* A plate: flat panel, hairline border. */
 @utility surface {
-  background:
-    linear-gradient(180deg, rgb(255 240 210 / 0.035), rgb(255 240 210 / 0) 40%),
-    var(--color-ink-2);
+  background: var(--color-ink-2);
   border: 1px solid var(--color-line);
-  box-shadow: var(--shadow-2);
 }
 @utility surface-hi {
-  background:
-    linear-gradient(180deg, rgb(255 240 210 / 0.06), rgb(255 240 210 / 0) 45%),
-    #16130f;
-  border: 1px solid var(--color-line-2);
-  box-shadow: var(--shadow-3);
+  background: var(--color-ink);
+  border: 1px solid var(--color-paper);
 }
 
 /* Contribution lines flow toward the pot; payout line flows to the receiver. */
@@ -131,31 +144,47 @@
   transform-origin: center;
 }
 @keyframes shimmer {
-  to { background-position: -200% 0; }
+  50% { opacity: 0.55; }
 }
 .skeleton {
-  background: linear-gradient(90deg, var(--color-ink-2) 0%, var(--color-ink-3) 50%, var(--color-ink-2) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  background: var(--color-ink-3);
+  animation: shimmer 1.6s ease-in-out infinite;
   border-radius: 12px;
 }
-/* Ambient light: two very slow pools of warm and cool light behind the page. */
-@keyframes drift-a {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-6vw, 4vh, 0) scale(1.08); }
-}
-@keyframes drift-b {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); }
-  50% { transform: translate3d(5vw, -5vh, 0) scale(0.95); }
-}
-.ambient-a { animation: drift-a 38s ease-in-out infinite; }
-.ambient-b { animation: drift-b 46s ease-in-out infinite; }
 
-/* The orbit behind the closing call to action: the pot going round the table. */
-@keyframes orbit {
-  to { transform: rotate(360deg); }
+/* Range inputs on the plate: an ink rule with a round ink thumb. */
+input[type="range"].plate-range {
+  appearance: none;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
 }
-.orbit { animation: orbit 28s linear infinite; }
+input[type="range"].plate-range::-webkit-slider-runnable-track {
+  height: 1px;
+  background: var(--color-paper);
+}
+input[type="range"].plate-range::-moz-range-track {
+  height: 1px;
+  background: var(--color-paper);
+}
+input[type="range"].plate-range::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -8.5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--color-paper);
+  border: 3px solid var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-paper);
+}
+input[type="range"].plate-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--color-paper);
+  border: 3px solid var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-paper);
+}
 
 /* Page entrance on client navigation (app/template.tsx). Opacity and a short rise only: no blur. */
 @keyframes page-enter {
@@ -181,5 +210,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flow, .breathe, .skeleton, .ambient-a, .ambient-b, .orbit { animation: none; }
+  .flow, .breathe, .skeleton { animation: none; }
 }

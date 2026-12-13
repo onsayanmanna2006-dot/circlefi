@@ -95,7 +95,7 @@ export function Countdown({ deadline, now }: { deadline: number; now: number }) 
     <p className="flex items-end gap-1.5 min-[360px]:gap-2 sm:gap-3" aria-live="off">
       {parts.map((p) => (
         <span key={p.u} className="flex flex-col items-start">
-          <span className="display tnum flex rounded-xl border border-line bg-ink-3/70 px-1.5 py-1.5 text-[clamp(30px,9.5vw,40px)] leading-none shadow-[var(--shadow-1)] min-[360px]:px-2 sm:text-[52px]">
+          <span className="display tnum flex rounded-xl border border-line bg-ink-3/70 px-1.5 py-1.5 text-[clamp(30px,9.5vw,40px)] leading-none min-[360px]:px-2 sm:text-[52px]">
             {p.v.split("").map((d, i) => (
               <RollingDigit key={i} d={d} />
             ))}
@@ -165,11 +165,10 @@ export function PotProgress({ c, me }: { c: Circle; me: string | null }) {
             <motion.span
               key={m}
               title={`${displayName(m, me)}: ${paid ? "paid" : "not paid yet"}`}
-              className="h-2.5 flex-1 rounded-full shadow-[inset_0_1px_2px_rgb(0_0_0/0.6)]"
+              className="h-2.5 flex-1 rounded-full"
               initial={false}
               animate={{
                 backgroundColor: paid ? "var(--color-verdigris)" : "var(--color-ink-3)",
-                boxShadow: paid ? "0 0 12px -2px rgb(111 183 200 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.25)" : "inset 0 1px 2px rgb(0 0 0 / 0.6)",
               }}
               transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             />

@@ -109,7 +109,7 @@ export default function CreatePage() {
           </Field>
 
           <Field label="Each member pays" htmlFor="amount" hint={amountOk ? `≈ ${formatLocal(toNumber(amount!), currency, quote)}` : undefined}>
-            <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 shadow-[inset_0_2px_6px_rgb(0_0_0/0.45)] transition-colors focus-within:border-gold focus-within:shadow-[inset_0_2px_6px_rgb(0_0_0/0.45),0_0_0_4px_rgb(233_180_76/0.12)] ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
+            <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 transition-colors focus-within:border-paper ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
               <input
                 id="amount"
                 inputMode="decimal"
@@ -182,7 +182,7 @@ export default function CreatePage() {
           )}
 
           <Field label="Collateral" hint="Falls with each seat; the rest is returned at the end">
-            <p className="tnum rounded-2xl bg-ink-3 px-4 py-3 text-sm text-paper-2 shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
+            <p className="tnum rounded-2xl bg-ink-3 px-4 py-3 text-sm text-paper-2">
               collateral<sub>k</sub> = amount × (N − k) <span className="text-paper-3">= the payments you still owe after receiving the pot at seat k</span>
             </p>
             <CollateralTable amount={amount} size={size} mode={mode} />
@@ -315,7 +315,7 @@ function Preview({ size, potUnits, amount, seconds, mode, collateral, currency, 
         </dl>
 
         {collateral !== null && (
-          <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm shadow-[inset_0_1px_3px_rgb(0_0_0/0.45)]">
+          <div className="mt-6 flex gap-3 rounded-2xl bg-ink-3 p-4 text-sm">
             <Shield className="mt-0.5 shrink-0 text-gold" />
             <p className="text-paper-2">
               {collateral === 0n ? (

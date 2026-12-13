@@ -105,7 +105,7 @@ export function RingStage({ seats, center, label, orbTo, showNames = true, base 
         <div
           aria-hidden
           className="absolute left-1/2 top-1/2 aspect-square w-[66%] -translate-x-1/2 -translate-y-1/2 rounded-full"
-          style={{ ...z(-36), background: "radial-gradient(closest-side, rgb(0 0 0 / 0.7), transparent)", filter: "blur(18px)" }}
+          style={{ ...z(-36), background: "var(--color-line)" }}
         />
 
         {/* the table */}
@@ -117,25 +117,25 @@ export function RingStage({ seats, center, label, orbTo, showNames = true, base 
               <stop offset="100%" stopColor="var(--color-gold)" stopOpacity="0" />
             </radialGradient>
             <radialGradient id={`orb-${uid}`} cx="38%" cy="32%">
-              <stop offset="0%" stopColor="#fff3d1" />
+              <stop offset="0%" stopColor="var(--color-gold)" />
               <stop offset="45%" stopColor="var(--color-gold)" />
               <stop offset="100%" stopColor="var(--color-gold-deep)" />
             </radialGradient>
             <radialGradient id={`lacquer-${uid}`} cx="50%" cy="42%">
-              <stop offset="0%" stopColor="#1f1a14" />
-              <stop offset="70%" stopColor="#14110d" />
-              <stop offset="100%" stopColor="#0e0c09" />
+              <stop offset="0%" stopColor="var(--color-ink-2)" />
+              <stop offset="70%" stopColor="var(--color-ink-2)" />
+              <stop offset="100%" stopColor="var(--color-ink-2)" />
             </radialGradient>
             <linearGradient id={`rim-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgb(246 207 125)" stopOpacity=".35" />
-              <stop offset="50%" stopColor="rgb(244 226 190)" stopOpacity=".08" />
-              <stop offset="100%" stopColor="rgb(0 0 0)" stopOpacity=".4" />
+              <stop offset="0%" stopColor="var(--color-paper)" />
+              <stop offset="50%" stopColor="var(--color-paper)" />
+              <stop offset="100%" stopColor="var(--color-paper)" />
             </linearGradient>
           </defs>
           <circle cx={C} cy={C} r={R + 56} fill={`url(#lacquer-${uid})`} stroke={`url(#rim-${uid})`} strokeWidth="1.5" />
           <circle cx={C} cy={C} r={R + 44} fill="none" stroke="var(--color-line)" />
           <circle cx={C} cy={C} r={R} fill="none" stroke="var(--color-line-2)" strokeDasharray="1 7" strokeLinecap="round" />
-          <circle className="breathe" cx={C} cy={C} r={POT * 1.9} fill={`url(#pot-glow-${uid})`} />
+          
         </svg>
 
         {/* contributions and payout */}
@@ -185,7 +185,7 @@ export function RingStage({ seats, center, label, orbTo, showNames = true, base 
               <g key={s.key}>
                 {s.receiver && (
                   <>
-                    <circle className="breathe" cx={x} cy={y} r={r + 18} fill="var(--color-gold)" opacity=".18" />
+                    
                     <circle cx={x} cy={y} r={r + 9} fill="none" stroke="var(--color-gold)" strokeWidth="2" />
                   </>
                 )}
@@ -253,8 +253,8 @@ export function RingStage({ seats, center, label, orbTo, showNames = true, base 
         {/* glass pot with the numbers */}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center" style={z(44)}>
           <div
-            className="flex aspect-square w-[27.5%] flex-col items-center justify-center rounded-full border border-gold/25 bg-ink/55 text-center backdrop-blur-md"
-            style={{ boxShadow: "inset 0 1px 0 rgb(246 207 125 / 0.22), inset 0 -12px 24px -12px rgb(233 180 76 / 0.18), 0 24px 50px -18px rgb(0 0 0 / 0.8), 0 0 40px -12px rgb(233 180 76 / 0.35)" }}
+            className="flex aspect-square w-[27.5%] flex-col items-center justify-center rounded-full border border-paper bg-ink text-center"
+            
           >
             {center}
           </div>
@@ -268,7 +268,7 @@ export function RingStage({ seats, center, label, orbTo, showNames = true, base 
             initial={false}
             animate={target ? { cx: target.x, cy: target.y } : { cx: rest.x, cy: rest.y }}
             transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-            style={{ filter: "drop-shadow(0 6px 6px rgb(0 0 0 / 0.5)) drop-shadow(0 0 12px rgb(233 180 76 / 0.7))" }}
+            
           />
         </svg>
       </motion.div>

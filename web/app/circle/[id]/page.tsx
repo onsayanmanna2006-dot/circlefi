@@ -56,7 +56,6 @@ export default function CirclePage() {
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:gap-10">
         <section aria-label="Members" className="surface relative rounded-[28px] px-2 py-6 sm:px-8 sm:py-10">
-          <div aria-hidden className="pointer-events-none absolute inset-0 rounded-[28px]" style={{ background: "radial-gradient(60% 50% at 50% 42%, rgb(233 180 76 / 0.07), transparent)" }} />
           <CircleRing c={c} me={me} />
           {c.status === "Active" && <Legend />}
         </section>

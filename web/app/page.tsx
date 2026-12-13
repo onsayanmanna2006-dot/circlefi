@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Tilt } from "@/components/depth";
-import { HeroRing } from "@/components/hero-ring";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight } from "@/components/icons";
+import { numify, PlateHero } from "@/components/plate/hero";
+import { fill } from "@/components/plate/sim";
 import { useT } from "@/components/providers";
 import { LinkButton } from "@/components/ui";
 import { contractUrl, GITHUB, NETWORK } from "@/lib/config";
@@ -13,63 +13,27 @@ import type { Key } from "@/lib/i18n";
 export default function Landing() {
   return (
     <>
-      <Hero />
+      <PlateHero />
       <Cultures />
       <HowItWorks />
       <FairCollateral />
       <PayoutModes />
       <WhyStellar />
-      <TrustStrip />
       <Closing />
     </>
   );
 }
 
-function Hero() {
-  const { t } = useT();
+/** A full-width band; ink rules between bands do the work cards used to. */
+function Band({ children, className = "", label }: { children: ReactNode; className?: string; label?: string }) {
   return (
-    <section className="relative overflow-hidden">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-40 top-10 h-[720px] w-[720px] rounded-full opacity-60 blur-3xl"
-        style={{ background: "radial-gradient(closest-side, rgb(233 180 76 / 0.16), transparent)" }}
-      />
-      <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-20 pt-12 sm:px-8 lg:grid-cols-[1.1fr_1fr] lg:gap-4 lg:pb-28 lg:pt-20">
-        <div className="relative z-10">
-          <h1 className="hero-rise display text-[clamp(3rem,7.4vw,5.4rem)] lg:text-[clamp(3rem,5.6vw,5.4rem)]">
-            {t("hero.l1")}
-            <br />
-            {t("hero.l2")}
-            <br />
-            <span className="italic text-gold">{t("hero.l3")}</span>
-          </h1>
-          <p className="hero-rise mt-7 [animation-delay:80ms] max-w-[34rem] text-lg leading-relaxed text-paper-2">
-            {t("hero.body")}
-          </p>
-          <div className="hero-rise mt-9 [animation-delay:160ms] flex flex-wrap items-center gap-3">
-            <LinkButton href="/create" size="lg">
-              {t("hero.cta")} <ArrowRight />
-            </LinkButton>
-            <LinkButton href="/demo" size="lg" variant="secondary">
-              {t("hero.demo")}
-            </LinkButton>
-            <LinkButton href="/circles" size="lg" variant="ghost">
-              {t("hero.explore")}
-            </LinkButton>
-          </div>
-        </div>
-        <figure
-          className="hero-settle relative -mx-2 sm:mx-0"
-        >
-          <HeroRing />
-          <figcaption className="mt-2 text-center text-xs text-paper-3">
-            {t("hero.caption")}
-          </figcaption>
-        </figure>
-      </div>
+    <section aria-label={label} className={`border-b border-paper ${className}`}>
+      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-8 lg:py-28">{children}</div>
     </section>
   );
 }
+
+const H2 = "display text-[clamp(2.25rem,4.6vw,3.75rem)]";
 
 function useLocal(code: Currency, usd: number) {
   const [text, setText] = useState(() => formatLocal(usd, code, fallbackQuote(code)));
@@ -83,53 +47,48 @@ const CULTURES: { name: string; alt: string; n: 1 | 2 | 3; currency: Currency }[
   { name: "Chit fund", alt: "committee", n: 3, currency: "INR" },
 ];
 
+/** Three columns split by hairlines: full width on phones, side by side from md. */
+const COLS = "grid divide-y divide-line border-t border-line md:grid-cols-3 md:divide-x md:divide-y-0";
+const COL = "flex flex-col py-8 md:px-8 md:first:pl-0 md:last:pr-0";
+
 function Cultures() {
   const { t } = useT();
   return (
-    <section className="border-t border-line">
-      <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-32">
-        <div className="max-w-2xl">
-          <h2 className="display text-[clamp(2.4rem,5vw,4rem)]">{t("cult.title")}</h2>
-          <p className="mt-5 text-lg text-paper-2">{t("cult.body")}</p>
-        </div>
-        <div className="mt-14 grid gap-4 md:grid-cols-3">
-          {CULTURES.map((c) => (
-            <CultureCard key={c.name} c={c} />
-          ))}
-        </div>
+    <Band>
+      <h2 className={`${H2} max-w-3xl`}>{t("cult.title")}</h2>
+      <p className="mt-5 max-w-[70ch] text-paper-2">{t("cult.body")}</p>
+      <div className={`mt-12 ${COLS}`}>
+        {CULTURES.map((c) => (
+          <Culture key={c.name} c={c} />
+        ))}
       </div>
-    </section>
+    </Band>
   );
 }
 
-function CultureCard({ c }: { c: (typeof CULTURES)[number] }) {
+function Culture({ c }: { c: (typeof CULTURES)[number] }) {
   const { t } = useT();
   const local = useLocal(c.currency, 100);
   const k = (f: string) => t(`c${c.n}.${f}` as Key);
   return (
-    <Tilt max={5} className="h-full" innerClassName="surface flex flex-col rounded-3xl p-7">
-      <article className="flex h-full flex-col">
-      <p className="text-sm text-paper-3">{k("where")}</p>
-      <div style={{ transform: "translateZ(28px)" }}>
-        <h3 className="display mt-3 text-5xl">{c.name}</h3>
-        <p className="mt-1 font-display text-xl italic text-paper-2">{c.alt}</p>
-      </div>
-      <p className="mt-6 leading-relaxed text-paper-2">{k("scene")}</p>
-      <dl className="mt-7 space-y-4 border-t border-line pt-6 text-[15px] leading-relaxed">
+    <article className={COL}>
+      <p className="text-paper-2">{k("where")}</p>
+      <h3 className="display mt-2 text-[clamp(2.5rem,4vw,3.25rem)]">{c.name}</h3>
+      <p className="mt-1 text-xl italic text-paper-2">{c.alt}</p>
+      <dl className="mb-8 mt-7 space-y-4 text-[16px]">
         <div>
-          <dt className="text-xs font-medium text-paper-3">{t("cult.until")}</dt>
-          <dd className="mt-1 text-paper-2">{k("before")}</dd>
+          <dt className="text-sm text-paper-3">{t("cult.until")}</dt>
+          <dd className="mt-1">{k("before")}</dd>
         </div>
         <div>
-          <dt className="text-xs font-medium text-gold">{t("cult.with")}</dt>
-          <dd className="mt-1 text-paper">{k("after")}</dd>
+          <dt className="text-sm text-gold">{t("cult.with")}</dt>
+          <dd className="mt-1 text-gold">{k("after")}</dd>
         </div>
       </dl>
-      <p className="mt-auto pt-8 text-sm text-paper-3">
-        {t("cult.per")} <span className="text-paper-2">≈ <span className="tnum">{local}</span></span>
+      <p className="mt-auto border-t border-line pt-4 text-sm text-paper-2">
+        {numify(t("cult.per"))} ≈ <span className="tnum text-paper">{local}</span>
       </p>
-      </article>
-    </Tilt>
+    </article>
   );
 }
 
@@ -138,66 +97,172 @@ const STEPS = [1, 2, 3] as const;
 function HowItWorks() {
   const { t } = useT();
   return (
-    <section className="border-t border-line">
-      <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-32">
-        <h2 className="display max-w-xl text-[clamp(2.4rem,5vw,4rem)]">{t("how.title")}</h2>
-        <ol className="mt-14 grid gap-12 md:grid-cols-3 md:gap-8">
-          {STEPS.map((n, i) => (
-            <li key={n} className="relative">
-              <div className="flex items-center gap-4">
-                <Coin n={i + 1} />
-                {i < STEPS.length - 1 && <span aria-hidden className="hidden h-px flex-1 bg-gradient-to-r from-gold/40 to-transparent md:block" />}
-              </div>
-              <h3 className="mt-6 text-xl font-medium">{t(`how${n}.t` as Key)}</h3>
-              <p className="mt-3 max-w-sm leading-relaxed text-paper-2">{t(`how${n}.b` as Key)}</p>
-            </li>
-          ))}
-        </ol>
+    <Band className="bg-ink-2">
+      <h2 className={H2}>{t("how.title")}</h2>
+      <ol className="mt-14 grid gap-12 md:grid-cols-3 md:gap-0">
+        {STEPS.map((n, i) => (
+          <li key={n} className="md:pr-10">
+            <div className="flex items-center">
+              <span className="tnum flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-paper bg-ink text-lg">
+                {n}
+              </span>
+              {i < STEPS.length - 1 && <span aria-hidden className="-mr-10 hidden h-px flex-1 bg-paper md:block" />}
+            </div>
+            <h3 className="display mt-6 text-2xl">{t(`how${n}.t` as Key)}</h3>
+            <p className="mt-3 max-w-[70ch] text-paper-2">{numify(t(`how${n}.b` as Key))}</p>
+          </li>
+        ))}
+      </ol>
+    </Band>
+  );
+}
+
+/** The collateral rule, live: drag N and the amount, watch each seat's lock. */
+function FairCollateral() {
+  const { t } = useT();
+  const [n, setN] = useState(6);
+  const [amount, setAmount] = useState(100);
+  const usd = (v: number) => v.toLocaleString("en-US");
+  return (
+    <Band>
+      <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
+        <div>
+          <h2 className={H2}>{t("fair.title")}</h2>
+          <p className="mt-5 max-w-[70ch] text-paper-2">{numify(t("fair.body"))}</p>
+          <p className="tnum mt-8 text-[clamp(1.15rem,2.4vw,1.6rem)]">
+            collateral = amount × (<span className="text-coral">N</span> − <span className="text-coral">k</span>)
+          </p>
+          <div className="mt-8 grid gap-6 sm:grid-cols-2">
+            <label className="block">
+              <span className="flex items-baseline justify-between gap-3 text-[15px]">
+                {t("fair.n")} <output className="tnum">{n}</output>
+              </span>
+              <input type="range" min={2} max={12} value={n} onChange={(e) => setN(+e.target.value)} className="plate-range mt-2 w-full" />
+            </label>
+            <label className="block">
+              <span className="flex items-baseline justify-between gap-3 text-[15px]">
+                {t("fair.amount")} <output className="tnum">{amount} USDC</output>
+              </span>
+              <input type="range" min={10} max={500} step={10} value={amount} onChange={(e) => setAmount(+e.target.value)} className="plate-range mt-2 w-full" />
+            </label>
+          </div>
+        </div>
+
+        <figure>
+          <table className="w-full text-[15px]">
+            <thead className="text-sm text-paper-3">
+              <tr className="border-b border-paper">
+                <th scope="col" className="w-16 pb-2 text-left font-normal">{t("fair.seat")}</th>
+                <th scope="col" className="pb-2 text-left font-normal">
+                  <span className="sr-only">{t("fair.locks")}</span>
+                </th>
+                <th scope="col" className="w-28 pb-2 text-right font-normal">{t("fair.locks")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {Array.from({ length: n }, (_, i) => {
+                const k = i + 1;
+                return (
+                  <tr key={k}>
+                    <th scope="row" className="tnum py-1.5 text-left font-normal text-paper-2">{k}</th>
+                    <td className="py-1.5 pr-4">
+                      <span className="block h-2 bg-coral transition-[width] duration-300" style={{ width: `${((n - k) / (n - 1)) * 100}%` }} />
+                    </td>
+                    <td className="tnum py-1.5 text-right">{usd(amount * (n - k))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-paper">
+                <th scope="row" colSpan={2} className="pt-3 text-left font-semibold">{t("fair.total")}</th>
+                <td className="tnum pt-3 text-right text-coral">{usd((amount * n * (n - 1)) / 2)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <figcaption className="mt-4 max-w-[70ch] text-[15px] italic text-paper-2">
+            {fill(t("fig"), { n: 2 })} {t("fair.fig")}
+          </figcaption>
+        </figure>
       </div>
-    </section>
+    </Band>
+  );
+}
+
+/** Which of five seats takes the pot in each mode: a tiny plate of its own. */
+const GLYPH = { 1: 0, 2: 3, 3: 1 } as const;
+
+function PayoutModes() {
+  const { t } = useT();
+  return (
+    <Band>
+      <h2 className={H2}>{t("modes.title")}</h2>
+      <div className={`mt-12 ${COLS}`}>
+        {([1, 2, 3] as const).map((n) => (
+          <article key={n} className={COL}>
+            <span aria-hidden className="flex gap-2">
+              {Array.from({ length: 5 }, (_, i) => (
+                <span key={i} className={`h-3.5 w-3.5 rounded-full border-[1.5px] ${i === GLYPH[n] ? "border-gold bg-gold" : "border-paper"}`} />
+              ))}
+            </span>
+            <h3 className="display mt-6 text-[clamp(2rem,3vw,2.5rem)]">{t(`m${n}.t` as Key)}</h3>
+            <p className="mt-3 max-w-[70ch] text-paper-2">{t(`m${n}.b` as Key)}</p>
+            {n === 3 && <p className="mt-4 italic text-gold">{t("m3.tag")}</p>}
+          </article>
+        ))}
+      </div>
+    </Band>
   );
 }
 
 const FACTS = [
-  { n: 1, big: "< $0.01" },
+  { n: 1, big: "<$0.01" },
   { n: 2, big: "~5 s" },
   { n: 3, big: "USDC" },
 ] as const;
 
 function WhyStellar() {
   const { t } = useT();
+  const trust = [
+    { label: t("trust.tests"), href: `${GITHUB}/blob/main/contracts/circle/src/test.rs` },
+    { label: t("trust.open"), href: GITHUB },
+    { label: t("trust.deployed"), href: contractUrl(NETWORK.contractId) },
+  ];
   return (
-    <section className="border-y border-line bg-[linear-gradient(180deg,rgb(255_240_210/0.03),transparent_60%),var(--color-ink-2)] shadow-[inset_0_1px_0_rgb(255_240_210/0.04),inset_0_-30px_60px_-40px_rgb(0_0_0/0.8)]">
-      <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
-        <h2 className="text-sm font-medium text-paper-2">{t("why.title")}</h2>
-        <div className="mt-8 grid divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
-          {FACTS.map((f) => (
-            <div key={f.n} className="py-6 first:pt-0 last:pb-0 md:px-8 md:py-0 md:first:pl-0 md:last:pr-0">
-              <p className="flex items-baseline gap-3">
-                <span className="display text-5xl text-gold-2">{f.big}</span>
-                <span className="text-sm text-paper-2">{t(`why${f.n}.label` as Key)}</span>
-              </p>
-              <p className="mt-3 max-w-xs leading-relaxed text-paper-2">{t(`why${f.n}.body` as Key)}</p>
-            </div>
-          ))}
-        </div>
+    <Band className="bg-band text-white">
+      <h2 className={H2}>{t("why.title")}</h2>
+      <div className="mt-12 grid divide-y divide-white/35 border-t border-white md:grid-cols-3 md:divide-x md:divide-y-0">
+        {FACTS.map((f) => (
+          <div key={f.n} className="py-8 md:px-8 md:first:pl-0 md:last:pr-0">
+            <p className="tnum text-[clamp(3rem,6vw,5rem)] leading-none">{f.big}</p>
+            <p className="mt-3 font-semibold">{t(`why${f.n}.label` as Key)}</p>
+            <p className="mt-2 max-w-[40ch] text-white/85">{numify(t(`why${f.n}.body` as Key))}</p>
+          </div>
+        ))}
       </div>
-    </section>
+      <ul className="mt-4 flex flex-col gap-3 border-t border-white pt-6 sm:flex-row sm:flex-wrap sm:gap-x-10">
+        {trust.map((i) => (
+          <li key={i.href}>
+            <a href={i.href} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center gap-2 underline decoration-white/50 hover:decoration-white">
+              {numify(i.label)}
+              <ArrowUpRight width={14} height={14} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Band>
   );
 }
 
 function Closing() {
   const { t } = useT();
   return (
-    <section className="relative overflow-hidden">
-      <Orbit />
-      <div className="relative mx-auto max-w-6xl px-5 pt-28 text-center sm:px-8 lg:pt-36">
-        <h2 className="display mx-auto max-w-3xl text-[clamp(2.6rem,6vw,4.75rem)]">
+    <section>
+      <div className="mx-auto max-w-[1240px] px-5 pt-24 text-center sm:px-8 lg:pt-32">
+        <h2 className={`${H2} mx-auto max-w-3xl`}>
           {t("end.l1")} <span className="italic text-gold">{t("end.l2")}</span>
         </h2>
-        <p className="mx-auto mt-6 max-w-xl text-lg text-paper-2">
-          {t("end.body")}
-        </p>
+        <p className="mx-auto mt-6 max-w-[60ch] text-paper-2">{t("end.body")}</p>
         <div className="mt-10 flex flex-wrap justify-center gap-3">
           <LinkButton href="/create" size="lg">
             {t("end.cta")} <ArrowRight />
@@ -208,124 +273,5 @@ function Closing() {
         </div>
       </div>
     </section>
-  );
-}
-
-/** The collateral formula with a worked table, so the rule is visible rather than asserted. */
-function FairCollateral() {
-  const { t } = useT();
-  const N = 6;
-  return (
-    <section className="border-t border-line">
-      <div className="mx-auto grid max-w-6xl gap-12 px-5 py-24 sm:px-8 lg:grid-cols-[1.2fr_1fr] lg:items-center lg:gap-16 lg:py-32">
-        <div>
-          <h2 className="display text-[clamp(2.4rem,5vw,4rem)]">{t("fair.title")}</h2>
-          <p className="mt-5 max-w-xl text-lg leading-relaxed text-paper-2">{t("fair.body")}</p>
-          <p className="display tnum mt-8 text-[clamp(1.6rem,4.2vw,2.5rem)] text-gold-2">
-            collateral<sub className="text-[0.55em]">k</sub> = amount × (N − k)
-          </p>
-        </div>
-        <div className="surface rounded-3xl p-6 sm:p-7">
-          <p className="text-sm text-paper-2">{t("fair.example")}</p>
-          <table className="tnum mt-4 w-full text-sm">
-            <thead className="text-xs text-paper-3">
-              <tr>
-                <th scope="col" className="pb-2 text-left font-medium">{t("fair.seat")}</th>
-                <th scope="col" className="pb-2 text-right font-medium">100 × (6 − k)</th>
-                <th scope="col" className="pb-2 text-right font-medium">{t("fair.locks")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {Array.from({ length: N }, (_, i) => (
-                <tr key={i}>
-                  <th scope="row" className="py-2.5 text-left font-normal text-paper-2">{i + 1}</th>
-                  <td className="py-2.5 text-right text-paper-3">100 × {N - i - 1}</td>
-                  <td className="py-2.5 text-right text-lg text-gold-2">{(N - i - 1) * 100}<span className="ml-1 text-xs text-paper-3">USDC</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function PayoutModes() {
-  const { t } = useT();
-  return (
-    <section className="border-t border-line">
-      <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-32">
-        <h2 className="display max-w-xl text-[clamp(2.4rem,5vw,4rem)]">{t("modes.title")}</h2>
-        <div className="mt-12 grid gap-4 md:grid-cols-3">
-          {([1, 2, 3] as const).map((n) => (
-            <article key={n} className={`surface flex flex-col rounded-3xl p-7 ${n === 3 ? "border-gold/40" : ""}`}>
-              <h3 className="display text-4xl">{t(`m${n}.t` as Key)}</h3>
-              <p className="mt-4 leading-relaxed text-paper-2">{t(`m${n}.b` as Key)}</p>
-              {n === 3 && <p className="mt-auto pt-6 text-sm font-medium italic text-gold">{t("m3.tag")}</p>}
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/** Evidence, each item a link to the thing it claims. */
-function TrustStrip() {
-  const { t } = useT();
-  const items = [
-    { label: t("trust.tests"), href: `${GITHUB}/blob/main/contracts/circle/src/test.rs` },
-    { label: t("trust.open"), href: GITHUB },
-    { label: t("trust.deployed"), href: contractUrl(NETWORK.contractId) },
-  ];
-  return (
-    <section aria-label="Trust" className="border-b border-line">
-      <ul className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-8">
-        {items.map((i) => (
-          <li key={i.href}>
-            <a href={i.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-paper-2 transition-colors hover:text-paper">
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-verdigris" />
-              {i.label}
-              <ArrowUpRight width={14} height={14} />
-            </a>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Step number struck like a gold coin: the pot's own material. */
-function Coin({ n }: { n: number }) {
-  return (
-    <span
-      className="display relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-3xl text-ink"
-      style={{
-        background: "radial-gradient(circle at 35% 30%, #fff1cc, var(--color-gold-2) 30%, var(--color-gold) 62%, var(--color-gold-deep))",
-        boxShadow: "inset 0 -3px 6px rgb(138 100 32 / 0.6), inset 0 2px 2px rgb(255 250 235 / 0.6), 0 10px 20px -8px rgb(0 0 0 / 0.8), 0 0 24px -8px rgb(233 180 76 / 0.5)",
-      }}
-    >
-      <span className="absolute inset-[5px] rounded-full border border-gold-deep/40" aria-hidden />
-      {n}
-    </span>
-  );
-}
-
-/** A table seen from the side: an elliptical orbit with the pot travelling round it. */
-function Orbit() {
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-x-0 top-[58%] flex -translate-y-1/2 justify-center" style={{ perspective: 2400 }}>
-      <div className="relative aspect-square w-[min(960px,130vw)]" style={{ transform: "rotateX(72deg)", transformStyle: "preserve-3d" }}>
-        <div className="absolute inset-0 rounded-full border border-gold/25" />
-        <div className="absolute inset-[12%] rounded-full border border-line-2" />
-        <div className="orbit absolute inset-0">
-          <span
-            className="absolute left-1/2 top-0 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{ background: "radial-gradient(circle at 35% 30%, #fff3d1, var(--color-gold) 50%, var(--color-gold-deep))", boxShadow: "0 0 30px 6px rgb(233 180 76 / 0.45)" }}
-          />
-        </div>
-      </div>
-    </div>
   );
 }
