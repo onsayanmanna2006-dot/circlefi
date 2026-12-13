@@ -28,7 +28,7 @@ export default function Landing() {
 function Band({ children, className = "", label }: { children: ReactNode; className?: string; label?: string }) {
   return (
     <section aria-label={label} className={`border-b border-paper ${className}`}>
-      <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-8 lg:py-28">{children}</div>
+      <div className="reveal-3d mx-auto max-w-[1240px] px-5 py-20 sm:px-8 lg:py-28">{children}</div>
     </section>
   );
 }
