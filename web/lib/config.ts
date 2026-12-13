@@ -13,5 +13,5 @@ export const txUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;
 export const accountUrl = (address: string) => `${EXPLORER}/account/${address}`;
 export const contractUrl = (id: string) => `${EXPLORER}/contract/${id}`;
 
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://circlefi-lyart.vercel.app";
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://circlefi-app.vercel.app";
 export const GITHUB = "https://github.com/onsayanmanna2006-dot/circlefi";
