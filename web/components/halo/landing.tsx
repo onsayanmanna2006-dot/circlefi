@@ -271,8 +271,8 @@ function Modes() {
   const ctrl = "flex h-10 w-10 items-center justify-center rounded-full bg-[#1C1D20] text-[#FFC928] transition-opacity duration-200 hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-35";
   return (
     <section className="bg-[var(--bg)] px-6 py-24 text-[var(--fg)]">
-      <div className="mx-auto grid max-w-[88rem] grid-cols-1 items-start gap-8 md:grid-cols-2">
-        <div className="md:pr-12 md:pt-2">
+      <div className="mx-auto grid max-w-[88rem] grid-cols-1 items-start gap-8 lg:grid-cols-2">
+        <div className="lg:pr-12 lg:pt-2">
           <p className="mb-2 text-sm text-[var(--fg)]/60">CircleFi in Practice</p>
           <h2 className="mb-6 text-5xl font-medium leading-none md:text-6xl" style={TIGHT("-0.04em")}>Payout modes</h2>
           <p className="max-w-sm text-base leading-relaxed text-[var(--fg)]/60">
