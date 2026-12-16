@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, Literata, Noto_Serif_Devanagari } from "next/font/google";
+import { IBM_Plex_Mono, Inter, Literata, Noto_Serif_Devanagari } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { SITE_URL } from "@/lib/config";
 import { DemoBanner, Footer, Header } from "@/components/site-chrome";
 import "./globals.css";
 
 const literata = Literata({ subsets: ["latin", "latin-ext"], weight: ["400", "600"], style: ["normal", "italic"], variable: "--font-literata", display: "swap" });
+const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-inter", display: "swap" });
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: "500", variable: "--font-plex-mono", display: "swap" });
 
 // Hindi copy: Literata has no Devanagari, so this covers it (loaded only when those glyphs are used).
@@ -27,7 +28,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${literata.variable} ${plexMono.variable} ${devaSerif.variable}`}>
+    <html lang="en" className={`${literata.variable} ${inter.variable} ${plexMono.variable} ${devaSerif.variable}`}>
       <body>
         <Providers>
           <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-paper focus:px-4 focus:py-2 focus:text-ink">

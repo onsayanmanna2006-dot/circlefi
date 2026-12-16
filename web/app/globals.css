@@ -229,3 +229,10 @@ input[type="range"].plate-range::-moz-range-thumb {
     }
   }
 }
+
+/* Landing marquees: the track holds its items twice, so -50% loops seamlessly. */
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes backers-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee-track { display: flex; width: max-content; animation: marquee 22s linear infinite; }
+.backers-track { display: flex; width: max-content; animation: backers-marquee 30s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .marquee-track, .backers-track { animation: none; } }

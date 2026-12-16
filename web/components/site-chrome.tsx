@@ -19,6 +19,7 @@ const NAV = [
 
 export function Header() {
   const path = usePathname();
+  if (path === "/") return null; // the landing draws its own nav
   // One <nav> for every breakpoint: inline beside the logo from md up, a full-width second row below.
   return (
     <header className="sticky top-0 z-40 border-b border-paper bg-ink">
@@ -61,7 +62,7 @@ function LangSwitch() {
   );
 }
 
-function WalletButton() {
+function WalletButton({ glass = false }: { glass?: boolean }) {
   const { address, connecting, connect, disconnect, error } = useWallet();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -78,10 +79,21 @@ function WalletButton() {
   if (!address)
     return (
       <div className="relative">
-        <Button variant="secondary" onClick={() => void connect()} disabled={connecting}>
-          <Wallet />
-          {connecting ? "Connecting…" : MOCK ? "Demo wallet" : "Connect"}
-        </Button>
+        {glass ? (
+          <button
+            onClick={() => void connect()}
+            disabled={connecting}
+            className="inline-flex items-center gap-2 rounded-md border border-white/20 bg-white/15 px-4 py-2 text-xs backdrop-blur-md transition-colors duration-300 hover:bg-white/25 sm:px-5 sm:text-sm"
+          >
+            <Wallet />
+            {connecting ? "Connecting…" : MOCK ? "Demo wallet" : "Connect"}
+          </button>
+        ) : (
+          <Button variant="secondary" onClick={() => void connect()} disabled={connecting}>
+            <Wallet />
+            {connecting ? "Connecting…" : MOCK ? "Demo wallet" : "Connect"}
+          </Button>
+        )}
         {error && (
           <p role="alert" className="absolute right-0 top-12 w-72 rounded-xl border border-coral/30 bg-ink-2 p-3 text-sm text-paper-2">
             {error}
@@ -96,7 +108,7 @@ function WalletButton() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex h-10 items-center gap-2.5 rounded-full border border-line-2 pl-1.5 pr-4 text-sm transition-colors hover:bg-ink-2"
+        className={`flex h-10 items-center gap-2.5 rounded-full border pl-1.5 pr-4 text-sm transition-colors ${glass ? "border-white/20 bg-white/15 text-white backdrop-blur-md hover:bg-white/25" : "border-line-2 hover:bg-ink-2"}`}
       >
         <Avatar address={address} me={null} size={28} />
         <span className="tnum font-medium">{shortAddr(address)}</span>
@@ -118,8 +130,10 @@ function WalletButton() {
 }
 
 export function Footer() {
+  const path = usePathname();
+  if (path === "/") return null; // the landing draws its own footer
   return (
-    <footer className="mt-32 border-t border-paper">
+    <footer className="relative z-10 mt-32 border-t border-paper bg-ink">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 text-sm text-paper-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <p>
           <span className="display text-xl text-paper-2">CircleFi</span>
@@ -143,7 +157,8 @@ export function Footer() {
 
 /** Thin banner on app pages so nobody mistakes the demo for real money. */
 export function DemoBanner() {
-  if (!MOCK) return null;
+  const path = usePathname();
+  if (!MOCK || path === "/") return null;
   return (
     <div className="border-b border-line bg-ink-2 text-center text-xs text-paper-2">
       <p className="mx-auto max-w-6xl px-5 py-2">
