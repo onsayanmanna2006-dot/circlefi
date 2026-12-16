@@ -10,7 +10,7 @@ const btn: Record<Variant, string> = {
   primary:
     "border-[1.5px] border-accent bg-accent text-on-accent hover:opacity-90 active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-ink-3 disabled:text-paper-3",
   secondary:
-    "border-[1.5px] border-paper text-paper hover:bg-paper hover:text-ink active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-transparent disabled:text-paper-3",
+    "border-[1.5px] border-line-2 text-paper hover:bg-paper hover:text-ink active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-transparent disabled:text-paper-3",
   ghost: "text-paper-2 hover:text-paper hover:bg-ink-2 disabled:text-paper-3",
 };
 
@@ -32,7 +32,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; size?: "sm" | "md";
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-full border-[1.5px] border-paper p-[3px] [scrollbar-width:none]">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-full border border-line-2 p-[3px] [scrollbar-width:none]">
       {options.map((o) => {
         const on = o.value === value;
         return (

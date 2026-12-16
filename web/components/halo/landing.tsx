@@ -126,7 +126,7 @@ function Hero({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
         <div className="relative w-full overflow-hidden rounded-2xl" style={{ height: "calc(100vh - 96px)" }}>
           <video autoPlay muted loop playsInline src={HERO_VIDEO} style={MONO} className="absolute inset-0 h-full w-full object-cover" />
           <div aria-hidden className="absolute inset-0 bg-[#FFC928] mix-blend-multiply" />
-          <div className="relative z-10 flex h-full flex-col items-start justify-start p-12 pt-36">
+          <div className="relative z-10 flex h-full flex-col items-start justify-start p-6 pt-28 sm:p-12 sm:pt-36">
             <h1 className="mb-4 max-w-xl text-5xl font-medium leading-tight text-[#1C1D20] md:text-6xl" style={TIGHT("-0.04em")}>
               Your Savings
               <br />
