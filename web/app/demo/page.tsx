@@ -1,10 +1,42 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
 import { Check, Spinner } from "@/components/icons";
-import { Button, ErrorState } from "@/components/ui";
+import { Button, ErrorState, Segmented } from "@/components/ui";
 import { contractUrl, NETWORK, txUrl } from "@/lib/config";
+
+type DemoMode = "fixed" | "random" | "bidding";
+const MODES: { value: DemoMode; label: string; blurb: string }[] = [
+  { value: "fixed", label: "Fixed order", blurb: "The pot goes round the table in seat order, the way a tanda works." },
+  { value: "random", label: "Random draw", blurb: "The contract draws the receiver each round, so nobody argues about who goes first." },
+  { value: "bidding", label: "Bidding", blurb: "Members bid a discount to take the pot early, and the discount is shared with the rest of the circle." },
+];
+
+/** Reads ?mode= so the landing page's "Know more" links preselect the matching mode. */
+function ModePicker() {
+  const q = useSearchParams().get("mode");
+  const [mode, setMode] = useState<DemoMode>(MODES.some((m) => m.value === q) ? (q as DemoMode) : "bidding");
+  const current = MODES.find((m) => m.value === mode)!;
+  return (
+    <div className="mt-8">
+      <Segmented
+        label="Payout mode"
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          window.history.replaceState(null, "", `?mode=${m}`);
+        }}
+        options={MODES.map((m) => ({ value: m.value, label: m.label }))}
+      />
+      <p className="mt-3 max-w-prose text-sm text-paper-2">
+        {current.blurb}
+        {mode !== "bidding" && " The sample circle below runs on testnet in bidding mode, the one with the most moving parts."}
+      </p>
+    </div>
+  );
+}
 
 const NAMES = ["Valentina", "Mehmet", "Priya", "Diego"];
 const ROUND_MS = 100_000; // matches the demo circle's 100 s round
@@ -95,6 +127,10 @@ export default function DemoPage() {
         Runs a real circle on Stellar testnet with four pre-funded wallets, so there is nothing to install or sign. Diego misses a payment and his
         collateral covers it. It takes about two minutes.
       </p>
+
+      <Suspense fallback={null}>
+        <ModePicker />
+      </Suspense>
 
       <div className="mt-8 flex flex-wrap items-center gap-4">
         <Button size="lg" onClick={() => void run()} disabled={running}>{running ? "Running on testnet…" : started ? "Run it again" : "Run the sample circle"}</Button>

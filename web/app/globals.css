@@ -214,4 +214,7 @@ input[type="range"].plate-range::-moz-range-thumb {
 @keyframes backers-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .marquee-track { display: flex; width: max-content; animation: marquee 22s linear infinite; }
 .backers-track { display: flex; width: max-content; animation: backers-marquee 30s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .marquee-track, .backers-track { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track, .backers-track { animation: none; width: auto; flex-wrap: wrap; row-gap: 0.5rem; }
+  .marquee-dup { display: none; }
+}
