@@ -1,63 +1,68 @@
 @import "tailwindcss";
 
 /*
- * Scientific plate: white paper, one ink, two accent inks.
- * Token names are historical: "ink" is the page, "paper" is the text, "gold" is prussian, "coral" is carmine.
+ * CircleFi palette: deep graphite, soft cloud white, sunshine yellow. Dark is the default;
+ * [data-theme="light"] swaps the tokens. Names are historical: "ink" is the page, "paper" is the text,
+ * "gold" is the yellow (an amber in light mode so it stays readable), "accent" is the primary-action fill.
  */
 @theme {
-  --color-ink: #ffffff;          /* page */
-  --color-ink-2: #f6f6f4;        /* panel */
-  --color-ink-3: #eeeeeb;        /* inputs, wells */
-  --color-line: #dfe1e6;         /* hairlines */
-  --color-line-2: #c6c9d0;
-  --color-paper: #10131a;        /* ink: text and rules */
-  --color-paper-2: #5b6170;      /* muted */
-  --color-paper-3: #6b7180;      /* tertiary, 4.9:1 on white */
-  --color-gold: #0b4f8a;         /* prussian: payments, the pot, receivers */
-  --color-gold-2: #0b4f8a;
-  --color-gold-deep: #083b67;
-  --color-verdigris: #0b4f8a;    /* paid: same ink as payments */
-  --color-verdigris-deep: #083b67;
-  --color-coral: #c1121f;        /* carmine: collateral, skips */
-  --color-band: #0b4f8a;         /* the full prussian band; stays deep in dark mode for white text */
-  --color-spent: #9aa3b5;        /* a seat that has already received */
+  --color-ink: #1c1d20;          /* page */
+  --color-ink-2: #25262a;        /* panel */
+  --color-ink-3: #2e2f34;        /* inputs, wells */
+  --color-line: #35363b;         /* hairlines */
+  --color-line-2: #4b4c53;
+  --color-paper: #f2f4f1;        /* text */
+  --color-paper-2: #b4b7b2;      /* muted */
+  --color-paper-3: #8f928e;      /* tertiary */
+  --color-gold: #ffc928;         /* payments, the pot, receivers */
+  --color-gold-2: #ffd861;
+  --color-gold-deep: #b58a00;
+  --color-verdigris: #ffc928;    /* paid: same ink as payments */
+  --color-verdigris-deep: #b58a00;
+  --color-coral: #ff7a6b;        /* collateral, skips */
+  --color-band: #ffc928;
+  --color-spent: #5b5d63;        /* a seat that has already received */
+  --color-accent: #ffc928;       /* primary button fill */
+  --color-on-accent: #1c1d20;
 
-  --font-display: var(--font-literata), var(--font-deva-serif), Georgia, serif;
-  --font-sans: var(--font-literata), var(--font-deva-serif), Georgia, serif;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Flat plate: rules, not shadows. */
   --shadow-1: none;
   --shadow-2: none;
   --shadow-3: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-ink: #0f1217;
-    --color-ink-2: #161a21;
-    --color-ink-3: #1d222b;
-    --color-line: #2a2f39;
-    --color-line-2: #3d4350;
-    --color-paper: #eceef3;
-    --color-paper-2: #a3a9b6;
-    --color-paper-3: #8e94a1;
-    --color-gold: #4f9be0;
-    --color-gold-2: #4f9be0;
-    --color-gold-deep: #2f74b3;
-    --color-verdigris: #4f9be0;
-    --color-coral: #ec4a55;      /* carmine lifted so small text stays legible on the dark page */
-    --color-spent: #5d6576;
-  }
+:root[data-theme="light"] {
+  --color-ink: #f2f4f1;
+  --color-ink-2: #e9ece7;
+  --color-ink-3: #dfe3dc;
+  --color-line: #d2d6cf;
+  --color-line-2: #b8bdb4;
+  --color-paper: #1c1d20;
+  --color-paper-2: #55585d;
+  --color-paper-3: #686b70;
+  --color-gold: #8a6400;
+  --color-gold-2: #a67a00;
+  --color-gold-deep: #6e5000;
+  --color-verdigris: #8a6400;
+  --color-verdigris-deep: #6e5000;
+  --color-coral: #c0392b;
+  --color-band: #ffc928;
+  --color-spent: #a3a8a0;
+  --color-accent: #1c1d20;
+  --color-on-accent: #f2f4f1;
 }
 
 @layer base {
+  :root[data-theme="light"] { color-scheme: light; }
   html {
     background: var(--color-ink);
     color: var(--color-paper);
-    color-scheme: light dark;
+    color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -112,8 +117,8 @@
 
 @utility display {
   font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 500;
+  letter-spacing: -0.03em;
   line-height: 1.05;
 }
 
@@ -195,39 +200,13 @@ input[type="range"].plate-range::-moz-range-thumb {
   0%, 100% { stroke-opacity: 0.1; }
   50% { stroke-opacity: 0.9; }
 }
-/* Landing hero entrance. CSS, so it completes without JavaScript; skipped under reduced motion. */
-@keyframes hero-rise {
-  from { opacity: 0; transform: translate3d(0, 18px, 0); }
-}
-@keyframes hero-settle {
-  from { opacity: 0; transform: scale(0.96); }
-}
 @media (prefers-reduced-motion: no-preference) {
-  .hero-rise { animation: hero-rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
-  .hero-settle { animation: hero-settle 1.2s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   .page-enter { animation: page-enter 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
   .seat-pulse { animation: seat-pulse 1.8s ease-in-out infinite; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .flow, .breathe, .skeleton { animation: none; }
-}
-
-/* Scroll-driven 3D reveal: each band tips up from below as it enters. Progressive enhancement:
-   unsupported browsers and reduced motion keep everything flat and visible. */
-@keyframes reveal-3d {
-  from { opacity: 0; transform: perspective(1200px) rotateX(10deg) translate3d(0, 40px, -70px); }
-  to { opacity: 1; transform: none; }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .reveal-3d {
-      transform-origin: 50% 100%;
-      animation: reveal-3d linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 55%;
-    }
-  }
 }
 
 /* Landing marquees: the track holds its items twice, so -50% loops seamlessly. */

@@ -4,16 +4,11 @@ import { animate, useInView, useMotionValue, useReducedMotion } from "framer-mot
 import { useEffect, useRef, useState } from "react";
 import { hueFor, initials } from "@/lib/names";
 
-/** The mark: seats on a ring, one of them holding the pot. */
+/** The mark: two interlocking rounded squares. */
 export function Logo({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <circle cx="16" cy="16" r="10.5" fill="none" stroke="var(--color-paper)" strokeOpacity=".35" strokeWidth="1.5" />
-      {[0, 1, 2, 3, 4].map((i) => {
-        const a = ((i + 1) / 6) * Math.PI * 2 - Math.PI / 2;
-        return <circle key={i} cx={16 + 10.5 * Math.cos(a)} cy={16 + 10.5 * Math.sin(a)} r="2.2" fill="var(--color-paper)" />;
-      })}
-      <circle cx="16" cy="5.5" r="4" fill="var(--color-gold)" />
+    <svg width={size} height={size} viewBox="0 0 256 256" fill="currentColor" aria-hidden>
+      <path d="M 128.005 191.173 C 128.448 156.208 156.93 128 192 128 L 192 64 L 128 64 C 128 99.346 99.346 128 64 128 L 64 192 L 128 192 Z M 192 256 L 64 256 C 28.654 256 0 227.346 0 192 L 0 64 L 64 64 L 64 0 L 192 0 C 227.346 0 256 28.654 256 64 L 256 192 L 192 192 Z" />
     </svg>
   );
 }
@@ -22,7 +17,7 @@ export function Wordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <Logo />
-      <span className="display text-[26px] leading-none tracking-[-0.01em]">CircleFi</span>
+      <span className="text-2xl font-medium leading-none tracking-tight">CircleFi</span>
     </span>
   );
 }

@@ -7,9 +7,9 @@ import { GITHUB, MOCK, NETWORK, contractUrl } from "@/lib/config";
 import { shortAddr } from "@/lib/format";
 import { Avatar, Wordmark } from "./brand";
 import { Wallet } from "./icons";
-import { LANGS } from "@/lib/i18n";
-import { useT, useWallet } from "./providers";
-import { Button, Segmented } from "./ui";
+import { Moon, Sun } from "lucide-react";
+import { useTheme, useWallet } from "./providers";
+import { Button } from "./ui";
 
 const NAV = [
   { href: "/circles", label: "Explore" },
@@ -22,7 +22,7 @@ export function Header() {
   if (path === "/") return null; // the landing draws its own nav
   // One <nav> for every breakpoint: inline beside the logo from md up, a full-width second row below.
   return (
-    <header className="sticky top-0 z-40 border-b border-paper bg-ink">
+    <header className="sticky top-0 z-40 border-b border-line bg-ink/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center px-5 sm:px-8 md:gap-6">
         <Link href="/" aria-label="CircleFi home" className="flex h-16 items-center rounded-md">
           <Wordmark />
@@ -46,7 +46,7 @@ export function Header() {
           })}
         </nav>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
-          {path === "/" && <LangSwitch />}
+          <ThemeToggle />
           <WalletButton />
         </div>
       </div>
@@ -54,11 +54,17 @@ export function Header() {
   );
 }
 
-/** Landing-page language: a plain dictionary lookup, no i18n library. */
-function LangSwitch() {
-  const { lang, setLang, t } = useT();
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
   return (
-    <Segmented size="sm" label={t("lang.label")} value={lang} onChange={setLang} options={LANGS.map((l) => ({ value: l, label: l.toUpperCase() }))} />
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      className="flex h-10 w-10 items-center justify-center rounded-full border border-line-2 text-paper-2 transition-colors duration-200 hover:bg-ink-2 hover:text-paper"
+    >
+      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
   );
 }
 
@@ -133,7 +139,7 @@ export function Footer() {
   const path = usePathname();
   if (path === "/") return null; // the landing draws its own footer
   return (
-    <footer className="relative z-10 mt-32 border-t border-paper bg-ink">
+    <footer className="mt-32 border-t border-line">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-10 text-sm text-paper-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <p>
           <span className="display text-xl text-paper-2">CircleFi</span>

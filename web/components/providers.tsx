@@ -5,7 +5,6 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { explainError } from "@/lib/circlefi";
 import { MOCK } from "@/lib/config";
 import { CURRENCIES, fallbackQuote, quote, type Currency, type Quote } from "@/lib/fx";
-import { dictionaries, LANGS, type Key, type Lang } from "@/lib/i18n";
 import { connectWallet, restoreWallet } from "@/lib/wallet";
 
 // ---------- wallet ----------
@@ -93,41 +92,33 @@ function CurrencyProvider({ children }: { children: ReactNode }) {
 
 // ---------- language (landing page copy) ----------
 
-interface LangState {
-  lang: Lang;
-  setLang: (l: Lang) => void;
-  t: (key: Key) => string;
-}
+type Theme = "dark" | "light";
+const ThemeCtx = createContext<{ theme: Theme; toggle: () => void }>({ theme: "dark", toggle: () => {} });
+export const useTheme = () => useContext(ThemeCtx);
 
-const LangCtx = createContext<LangState | null>(null);
-export const useT = () => useContext(LangCtx)!;
-
-function LangProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("en");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("circlefi.lang") as Lang | null;
-    if (saved && LANGS.includes(saved)) setLangState(saved);
+function ThemeProvider({ children }: { children: ReactNode }) {
+  const [theme, setTheme] = useState<Theme>("dark");
+  // The inline script in layout.tsx has already set data-theme before first paint; read it back.
+  useEffect(() => setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark"), []);
+  const toggle = useCallback(() => {
+    setTheme((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("circlefi.theme", next);
+      return next;
+    });
   }, []);
-  useEffect(() => void (document.documentElement.lang = lang), [lang]);
-
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    localStorage.setItem("circlefi.lang", l);
-  }, []);
-  const t = useCallback((key: Key) => dictionaries[lang][key], [lang]);
-
-  return <LangCtx.Provider value={{ lang, setLang, t }}>{children}</LangCtx.Provider>;
+  return <ThemeCtx.Provider value={{ theme, toggle }}>{children}</ThemeCtx.Provider>;
 }
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <LangProvider>
+      <ThemeProvider>
         <WalletProvider>
           <CurrencyProvider>{children}</CurrencyProvider>
         </WalletProvider>
-      </LangProvider>
+      </ThemeProvider>
     </MotionConfig>
   );
 }

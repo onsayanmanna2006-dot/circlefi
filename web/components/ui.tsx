@@ -8,7 +8,7 @@ type Variant = "primary" | "secondary" | "ghost";
 
 const btn: Record<Variant, string> = {
   primary:
-    "border-[1.5px] border-paper bg-paper text-ink hover:bg-paper/85 active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-ink-3 disabled:text-paper-3",
+    "border-[1.5px] border-accent bg-accent text-on-accent hover:opacity-90 active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-ink-3 disabled:text-paper-3",
   secondary:
     "border-[1.5px] border-paper text-paper hover:bg-paper hover:text-ink active:translate-y-px disabled:translate-y-0 disabled:border-line-2 disabled:bg-transparent disabled:text-paper-3",
   ghost: "text-paper-2 hover:text-paper hover:bg-ink-2 disabled:text-paper-3",
@@ -43,7 +43,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
             aria-checked={on}
             onClick={() => onChange(o.value)}
             className={`shrink-0 whitespace-nowrap rounded-full font-medium transition-colors duration-200 ${size === "sm" ? "h-7 px-3 text-xs" : "h-9 px-3 text-sm sm:px-4"} ${
-              on ? "bg-paper text-ink" : "text-paper-2 hover:text-paper"
+              on ? "bg-accent text-on-accent" : "text-paper-2 hover:text-paper"
             }`}
           >
             {o.label}

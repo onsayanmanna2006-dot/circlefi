@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useTheme } from "@/components/providers";
 import { GITHUB } from "@/lib/config";
 import { ArrowRight, Moon, Sun } from "lucide-react";
 
@@ -275,17 +275,7 @@ function Modes() {
 }
 
 export function HaloLanding() {
-  const [theme, setTheme] = useState<Theme>("dark");
-  useEffect(() => {
-    const saved = localStorage.getItem("halo-theme");
-    if (saved === "light" || saved === "dark") setTheme(saved);
-  }, []);
-  const toggle = () =>
-    setTheme((t) => {
-      const next = t === "dark" ? "light" : "dark";
-      localStorage.setItem("halo-theme", next);
-      return next;
-    });
+  const { theme, toggle } = useTheme();
   return (
     <div
       className="flex flex-col bg-[var(--bg)] transition-colors duration-300"
