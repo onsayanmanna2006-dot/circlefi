@@ -65,7 +65,7 @@ Live testnet mode: set `NEXT_PUBLIC_MOCK=false`. The `/demo` page runs a real ci
 cargo test                                  # 16 tests (original) + 20 tests (circle_v2)
 stellar contract build --package circle_v2  # -> target/wasm32v1-none/release/circle_v2.wasm
 stellar contract deploy --wasm target/wasm32v1-none/release/circle_v2.wasm --source <identity> --network testnet \
-  -- --legacy '"CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR"'   # or: -- --legacy null
+  -- --legacy '"CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR"'  
 cd web && npx tsc --noEmit && npm run build
 ```
 
