@@ -2,137 +2,116 @@
 
 [![CI](https://github.com/onsayanmanna2006-dot/circlefi/actions/workflows/ci.yml/badge.svg)](https://github.com/onsayanmanna2006-dot/circlefi/actions/workflows/ci.yml)
 
-**Live site: https://circlefi-app.vercel.app**
+**Live demo: https://circlefi-app.vercel.app/demo** (Stellar testnet, no wallet needed)
 
-**A rotating savings circle on Stellar.** Friends pool USDC every round; each round the whole pot goes to one member, in join order. Collateral makes it trust-minimised: a missed contribution is paid from the defaulter's locked collateral.
-
-Built for the *Build Your Bridge* hackathon (Stellar / Rise In, DeFi & Savings track).
+**Rotating savings circles on Stellar.** Built for the *Build Your Bridge* hackathon (Stellar Chile, Rise In, SDF, Trustless Work).
 
 ## The problem
 
-Hundreds of millions of people save through informal rotating circles, because banks are expensive, distant or untrusted:
+Hundreds of millions of people save in rotating circles (tanda, pandero and cundina in Latin America, altın günü in Türkiye, chit funds in India) because banks are expensive, distant or untrusted. Everyone pays in each round and one member takes the pot, so the whole thing runs on trust in an organiser who holds the cash. When it goes wrong, the organiser vanishes or a member who already received the pot stops paying, and the people who needed the circle most lose their savings.
 
-| Culture | Name | Pain today |
-|---|---|---|
-| Latin America | **tanda / pandero / cundina** | the organiser holds the cash and everyone trusts them not to vanish |
-| Türkiye | **altın günü** ("gold day") | members who win early can stop paying, and the group has no recourse |
-| India | **chit fund / committee** | informal ones have no enforcement; formal ones charge heavy fees |
+## What CircleFi does
 
-The mechanism is identical everywhere. CircleFi replaces the trusted organiser with a Soroban contract that holds the funds, enforces the order, and slashes collateral from members who skip a round.
+A Soroban contract replaces the organiser. It holds the USDC, enforces the order, and covers a skipped payment from the skipper's locked collateral, so the pot stays full. Members get an on-chain savings credit history, and people with a clean history lock less collateral.
 
-## How it works
+### Default protection: collateral
 
-1. The creator sets amount, size (2–50), round length and a **payout mode**, then takes seat 1.
-2. Members join and lock collateral. The last seat starts round 1.
-3. Each round everyone pays before the deadline. Anyone can then trigger `payout`: a missed payment is taken from the defaulter's collateral, so the pot is full, and the pot goes to that round's receiver.
-4. After the last round each member withdraws whatever collateral was not used.
+The member who receives the pot in round *k* of *N* needs `amount × (N − k)` locked, exactly the payments still owed afterwards (first receiver the most, last receiver nothing). In Random and Bid modes the seat is not known at join, so the worst case (seat 1) is locked and the excess is released on winning.
 
-### Collateral formula
+### Three payout modes (chosen at `create`)
 
-The member who receives the pot in round *k* of *N* locks
-
-```
-collateral_k = amount × (N − k)
-```
-
-which is exactly the payments they still owe afterwards: the first receiver locks the most, the last receiver nothing. Read it with `required_collateral(circle_id, position)`. Example, 6 members, 100 USDC: 500, 400, 300, 200, 100, 0.
-
-### Payout modes (chosen at `create`)
-
-| Mode | Receiver | Collateral locked on `join` |
-|---|---|---|
-| `Fixed` | join order | exactly the seat's `collateral_k` |
-| `Random` | `env.prng()` among members not yet paid | worst case (seat 1); the extra is released the moment the member receives the pot |
-| `Bid` | chit-fund auction: during the bid window members not yet paid bid a discount; highest wins (ties: earliest bid). The winner gets pot − discount, the discount is split equally among all others (rounding dust stays with the winner). No bids → earliest member not yet paid | worst case (seat 1), released as above |
-
-### Reputation
-
-`reputation(address) -> { circles_completed, rounds_paid_on_time, defaults }`, stored per address in persistent storage and updated on every payment, default and circle completion (members with no default in that circle). The profile page shows it as a "savings credit history".
-
-### Contract interface
-
-| Function | Notes |
+| Mode | Receiver |
 |---|---|
-| `create(creator, token, amount, size, period, mode, bid_window) -> u32` | `mode`: `Fixed \| Random \| Bid`; `bid_window` (1..=period s) only for Bid |
-| `required_collateral(id, position) -> i128` | `amount × (size − position)`, position 1-based |
-| `join(id, member)` / `leave(id, member)` | `leave` only while Open; in Fixed only the last joiner may leave |
-| `contribute(id, member)` | pays `amount` for the current round |
-| `bid(id, member, discount)` | Bid mode, inside the bid window, must beat the current bid |
-| `payout(id) -> Address` | anyone; Bid mode also needs the window closed |
-| `withdraw(id, member) -> i128` | only when Done; returns unused collateral |
-| `get(id)`, `round_info(id, round)`, `reputation(who)`, `list(start, limit)` | reads |
+| `Fixed` | join order (tanda) |
+| `Random` | Soroban PRNG among members who have not received the pot |
+| `Bid` | chit-fund auction: the highest discount wins; the winner gets pot − discount and the discount is split equally among everyone else. Example: pot 40, discount 12 → winner 28, the other three 4 each |
 
-Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bid_placed`, `payout (winner, pot, discount)`, `unlocked`, `withdrawn`.
+### Reputation-based collateral (the new part)
 
-Known limits: a seat that locks 0 (the last receiver) cannot cover a missed payment, so that round's pot is short; Soroban's PRNG is not an unbiasable randomness beacon, so Random mode suits friends, not adversarial stakes.
+Locking 3× the contribution keeps out the poorest members, who need circles most. The contract already records on-time and missed payments per address, so `contracts/circle_v2` uses that record:
 
-## Web app
+| History | Collateral locked |
+|---|---|
+| fewer than 3 on-time payments | 100% |
+| 3+ on time, 0 missed | 75% |
+| 6+ on time, 0 missed | 50% |
+| any missed payment | 100% |
 
-The frontend lives in [`web/`](web/README.md): Next.js + Tailwind + Framer Motion, Freighter for signing. It runs on demo data by default (`NEXT_PUBLIC_MOCK=true`) and against the deployed testnet contract with `NEXT_PUBLIC_MOCK=false`.
+The tiers are the `TIERS` constant in `contracts/circle_v2/src/lib.rs`. History of the original deployment counts too (the new contract reads `reputation()` from it through a constructor argument), so the demo wallets keep their record.
+
+**Safety invariant (enforced and tested):** a member who has received the pot always has locked collateral ≥ the payments they still owe. If a reduced-collateral member wins, the shortfall is *withheld from their prize and locked* (it comes back at the end), so a later default can never leave the others short. The contract emits a `retained` event when this happens. Tests in `contracts/circle_v2/src/test.rs` cover it (`reduced_member_who_defaults_after_winning_cannot_leave_others_short`, `assert_covered`). Removing the retention line makes four tests fail, which we checked.
+
+Limits: a seat that locks 0 (the last receiver) cannot cover a missed payment; if several members default with no collateral left, the pot itself is short (the retained amount is capped by the pot). Soroban's PRNG is not an unbiasable randomness beacon, so Random mode suits friends, not adversarial stakes.
+
+### Reflector local-currency circles
+
+In countries with inflation a circle fixed in dollars loses its meaning for members who earn in pesos or lira. On `/create`, "Denominated in" accepts a local currency (MXN, ARS: the currencies on Reflector's **testnet** FX oracle; TRY and INR are on Reflector's mainnet feed only). The app reads Reflector's `lastprice` with a read-only call through the existing RPC client and shows local amount, rate, USDC amount and "price from Reflector, updated HH:MM" in the create and pay steps. A missing or stale price (older than 15 min, i.e. three missed 5-minute updates) **blocks creating and paying** with a clear message; there is no silent fallback.
+
+What is and is not on-chain: the USDC amount is fixed when the circle is created. There is **no on-chain price check** and the contract does not re-price later rounds; that is on the Roadmap. The pay step shows today's local value of the fixed USDC amount.
+
+## Tools used
+
+Soroban (Rust contracts, 36 unit tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used.
+
+## Run it
 
 ```bash
-cd web && cp .env.example .env.local && npm install && npm run dev
+cd web && cp .env.example .env.local && npm install && npm run dev   # http://localhost:3000, demo data by default
 ```
 
-## Run, test, deploy
+Live testnet mode: set `NEXT_PUBLIC_MOCK=false`. The `/demo` page runs a real circle with four server-held testnet wallets; set `DEMO_SECRETS` (four secret keys, comma separated, see `web/.env.example`).
 
 ```bash
-cargo test                          # 14 contract tests
-stellar contract build              # -> target/wasm32v1-none/release/circle.wasm
-
-# deploy (uses stellar CLI identities; no secret keys in the repo)
-stellar keys generate circlefi-deployer --network testnet --fund
-stellar contract deploy --wasm target/wasm32v1-none/release/circle.wasm \
-  --source circlefi-deployer --network testnet --alias circlefi
-
-# TypeScript client
-stellar contract bindings typescript --contract-id <ID> --network testnet \
-  --output-dir packages/circlefi-client --overwrite
-(cd packages/circlefi-client && npm install && npm run build)
-
-# demo data: 5 funded accounts, a mid-way circle (round 2) and an Open circle
-cp .env.example .env                # public ids only
-./scripts/seed.sh
-
-# FX helper demo
-(cd packages/circlefi-fx && npm install && npm run demo)
+cargo test                                  # 16 tests (original) + 20 tests (circle_v2)
+stellar contract build --package circle_v2  # -> target/wasm32v1-none/release/circle_v2.wasm
+stellar contract deploy --wasm target/wasm32v1-none/release/circle_v2.wasm --source <identity> --network testnet \
+  -- --legacy '"CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR"'   # or: -- --legacy null
+cd web && npx tsc --noEmit && npm run build
 ```
 
-## Demo steps
+CI (GitHub Actions) runs `cargo test`, the type check and `next build` on every push.
 
-- **No setup:** open `/demo` and press *Run the sample circle*. A server route signs with four seeded testnet wallets and runs one round on testnet in about two minutes: four members join, two bid, one skips, collateral covers the skip, the payout splits the discount. Every step links to Stellar Expert. Needs `DEMO_SECRETS` in the server env (see `web/.env.example`).
-- **UI tour:** the site runs on simulated data by default (`NEXT_PUBLIC_MOCK=true`). Open a Bid circle such as `/circle/16`, connect the demo wallet and place a bid.
-- **Live:** `NEXT_PUBLIC_MOCK=false` with Freighter on testnet; `./scripts/seed.sh` creates sample circles.
-
-## Stellar tools used
-
-- **Soroban** (soroban-sdk 30) for the contract.
-- **Stellar Asset Contract (SAC)** for the token. The deployed demo uses a test asset `tUSDC` issued by a throwaway testnet issuer. On mainnet, point `token` at the real USDC SAC.
-- **Reflector** FX oracle (SEP-40) so the UI can show `100 USDC ≈ ₹9,298` (`packages/circlefi-fx`).
-- **Freighter** for wallet signing in the frontend, using the generated client in `packages/circlefi-client`.
-- **stellar CLI** for build, deploy, bindings and seeding.
-
-### Reflector FX coverage
-
-| Oracle | Supported currencies (base USD) |
-|---|---|
-| Testnet FX `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` | EUR GBP CHF CAD MXN ARS BRL THB XAU |
-| Mainnet FX `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` | EUR GBP CAD BRL JPY CNY MXN KRW TRY ARS PEN VES CLP CRC CDF COP HKD INR NGN PHP RUB ZAR XAU KES |
-
-**INR, TRY and CLP are not on the testnet FX oracle**, only on mainnet. `usdTo()` therefore tries testnet, then reads the mainnet oracle (read-only, public data, no signing), then falls back to a clearly labelled static snapshot (`source: "fallback"`, rendered as "(indicative)").
-
-## Testnet deployment
+## Deployments (Stellar testnet)
 
 | | |
 |---|---|
-| CircleFi contract | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
+| **Current contract** (`circle_v2`: reputation collateral, used by `/demo`) | `CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ` |
+| **Original deployment** (bidding demo, 11 successful transactions, unchanged) | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
 | tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
-| Website | https://circlefi-app.vercel.app |
-| Explorer | https://stellar.expert/explorer/testnet/contract/CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR |
+| Reflector FX oracle (testnet) | `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` |
 
-Testnet is reset periodically; redeploy and rerun `scripts/seed.sh` after a reset, then update `.env.example`.
+Testnet is reset periodically; redeploy and update the ids if it is.
+
+## Contract interface (`circle_v2`)
+
+| Function | Notes |
+|---|---|
+| `__constructor(legacy: Option<Address>)` | original deployment whose history also counts |
+| `create(creator, token, amount, size, period, mode, bid_window) -> u32` | `mode`: `Fixed \| Random \| Bid`; `bid_window` only for Bid |
+| `required_collateral(id, position)` | full requirement, `amount × (size − position)` |
+| `collateral_percent(who)`, `join_collateral(id, who)` | the member's tier and exactly what they would lock |
+| `join` / `leave` / `contribute` / `bid` / `payout` / `withdraw` | as in the original; `payout` applies the retention rule |
+| `get`, `round_info`, `reputation` (own + legacy), `list` | reads |
+
+Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bid_placed`, `retained`, `payout`, `unlocked`, `withdrawn`.
+
+## Real vs simulated
+
+- **Real:** the contracts, every transaction on `/demo` (each row links to Stellar Expert), the on-chain credit history, the Reflector price reads.
+- **Simulated / not real money:** it is **testnet only**. tUSDC is a test asset with no value. The four `/demo` wallets are held by the server so a reviewer needs no wallet, and their credit history accumulates across demo runs (Diego's missed count keeps growing). The home page and `/circles` use demo data unless `NEXT_PUBLIC_MOCK=false`. Local-currency amounts are quotes; nothing is paid in pesos.
+- **Not built:** passkey sign-in, Trustless Work, on-chain price validation, mainnet.
+
+## Roadmap
+
+- On-chain price validation: check the Reflector price inside `contribute` (about 1% tolerance) and re-price rounds, which needs per-round amounts and a collateral buffer for price moves.
+- Store the denomination on-chain instead of in the share link.
+- Passkey sign-in (Passkey Kit) beside Freighter.
+- TRY / INR circles once a mainnet RPC and mainnet USDC are wired in.
+- Security review before any mainnet use.
 
 ## Team
 
 - **Sayan**: smart contracts, deployment, oracle helper
 - **Souvik**: frontend
+
+More docs: [`docs/PITCH.md`](docs/PITCH.md), [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md), [`docs/USER_FEEDBACK.md`](docs/USER_FEEDBACK.md), [`docs/CHECKLIST.md`](docs/CHECKLIST.md).
