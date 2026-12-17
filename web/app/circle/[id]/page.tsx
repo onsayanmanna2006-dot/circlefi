@@ -10,11 +10,11 @@ import { LeaveCircle } from "@/components/leave-circle";
 import { Check, Shield } from "@/components/icons";
 import { useCurrency, useWallet } from "@/components/providers";
 import { Button, EmptyState, ErrorState, LinkButton, Skeleton } from "@/components/ui";
-import { bidEnds, bidOpen, circlefi, deadlinePassed, isMember, lockOnJoin, nextAction, pot, receiver, requiredCollateral, type Action } from "@/lib/circlefi";
+import { bidEnds, bidOpen, circlefi, collateralPercent, reducedLock, deadlinePassed, isMember, lockOnJoin, nextAction, pot, receiver, requiredCollateral, type Action } from "@/lib/circlefi";
 import { accountUrl, MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber, toUnits } from "@/lib/format";
-import { useCircle, useNow, usePayouts, useTx } from "@/lib/hooks";
+import { useCircle, useNow, useReputation, usePayouts, useTx } from "@/lib/hooks";
 import { circleName, displayName } from "@/lib/names";
 import type { Circle } from "@/lib/types";
 
@@ -107,6 +107,11 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
   const tx = useTx<unknown>();
   const action = nextAction(c, me, now);
   const rcv = receiver(c);
+  const { data: rep } = useReputation(me);
+  // Live contract only: the demo data has no reputation-based collateral.
+  const percent = MOCK ? 100 : collateralPercent(rep);
+  const fullLock = lockOnJoin(c);
+  const lock = reducedLock(fullLock, percent);
 
   const run = (a: Action) => {
     if (!me) return;
@@ -120,12 +125,18 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
   const copy: Record<Action["kind"], { label: string; help: string; enabled: boolean }> = {
     connect: { label: MOCK ? "Use demo wallet" : "Connect Freighter", help: "Connect a wallet to join, pay or trigger the payout.", enabled: true },
     join: {
-      label: `Join and lock ${formatUnits(lockOnJoin(c))} USDC`,
+      label: `Join and lock ${formatUnits(lock)} USDC`,
       help: `You’ll pay ${formatUnits(c.amount)} USDC (≈ ${amountLocal}) each ${periodNoun(c.period)}. ${
         c.mode === "Fixed"
           ? `You receive the full pot in round ${c.members.length + 1}, so your collateral is the ${c.size - c.members.length - 1} payments you’ll still owe afterwards.`
           : `Your turn is decided by ${c.mode === "Random" ? "a random draw" : "bidding"}, so you lock the worst case; the extra is released when you receive the pot.`
-      } Whatever is left comes back at the end.`,
+      } Whatever is left comes back at the end.${
+        MOCK || !rep
+          ? ""
+          : ` Your history: ${rep.roundsPaidOnTime} paid on time, ${rep.defaults} missed. Collateral tier: ${percent}%${
+              percent < 100 ? `, so you lock ${formatUnits(lock)} USDC instead of ${formatUnits(fullLock)}. If you win early, the difference is held back from your prize and returned at the end.` : "."
+            }`
+      }`,
       enabled: true,
     },
     full: { label: "All seats are taken", help: "This circle will start as soon as the contract activates it.", enabled: false },

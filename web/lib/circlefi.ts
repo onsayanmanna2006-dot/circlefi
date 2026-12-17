@@ -98,6 +98,11 @@ export const requiredCollateral = (amount: bigint, size: number, position: numbe
 /** What a member locks on joining: their own seat's requirement in Fixed order, the worst case (seat 1) otherwise. */
 export const lockOnJoin = (c: { amount: bigint; size: number; mode: Circle["mode"]; members: unknown[] }) =>
   requiredCollateral(c.amount, c.size, c.mode === "Fixed" ? c.members.length + 1 : 1);
+/** Mirrors `TIERS` in contracts/circle_v2: [minimum on-time payments, percent of the full collateral]. Any missed payment means 100%. */
+export const TIERS = [[6, 50], [3, 75]] as const;
+export const collateralPercent = (r?: { roundsPaidOnTime: number; defaults: number } | null) =>
+  !r || r.defaults > 0 ? 100 : (TIERS.find(([min]) => r.roundsPaidOnTime >= min)?.[1] ?? 100);
+export const reducedLock = (full: bigint, percent: number) => (full * BigInt(percent) + 99n) / 100n;
 export const seatsLeft = (c: Circle) => c.size - c.members.length;
 /** Known in advance only in Fixed order; Random and Bid decide at payout time. */
 export const receiver = (c: Circle) => (c.status === "Active" && c.mode === "Fixed" ? c.members[c.round] : undefined);

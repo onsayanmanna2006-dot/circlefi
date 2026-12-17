@@ -35,7 +35,7 @@ if (typeof window !== "undefined") {
 export const networks = {
   testnet: {
     networkPassphrase: "Test SDF Network ; September 2015",
-    contractId: "CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR",
+    contractId: "CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ",
   }
 } as const
 
@@ -207,6 +207,18 @@ export interface Client {
   round_info: ({id, round}: {id: u32, round: u32}, options?: MethodOptions) => Promise<AssembledTransaction<RoundRecord>>
 
   /**
+   * Construct and simulate a join_collateral transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Exactly what `who` would lock if they joined circle `id` now.
+   */
+  join_collateral: ({id, who}: {id: u32, who: string}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
+   * Construct and simulate a collateral_percent transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Percent of the full collateral `who` has to lock, from their recorded history (see `TIERS`).
+   */
+  collateral_percent: ({who}: {who: string}, options?: MethodOptions) => Promise<AssembledTransaction<u32>>
+
+  /**
    * Construct and simulate a required_collateral transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * Collateral for the member who receives the pot at `position` (1-based): the payments
    * they still owe afterwards, `amount * (size - position)`. The last receiver locks 0.
@@ -216,6 +228,8 @@ export interface Client {
 }
 export class Client extends ContractClient {
   static async deploy<T = Client>(
+        /** Constructor/Initialization Args for the contract's `__constructor` method */
+        {legacy}: {legacy: Option<string>},
     /** Options for initializing a Client as well as for calling a method, with extras specific to deploying. */
     options: MethodOptions &
       Omit<ContractClientOptions, "contractId"> & {
@@ -227,7 +241,7 @@ export class Client extends ContractClient {
         format?: "hex" | "base64";
       }
   ): Promise<AssembledTransaction<T>> {
-    return ContractClient.deploy(null, options)
+    return ContractClient.deploy({legacy}, options)
   }
   constructor(public readonly options: ContractClientOptions) {
     super(
@@ -248,6 +262,9 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAKY29udHJpYnV0ZQAAAAAAAgAAAAAAAAACaWQAAAAAAAQAAAAAAAAABm1lbWJlcgAAAAAAEwAAAAA=",
         "AAAAAAAAAEtTYXZpbmdzIGNyZWRpdCBoaXN0b3J5IG9mIGFuIGFkZHJlc3M7IGFsbCB6ZXJvcyBpZiBpdCBoYXMgbmV2ZXIgdGFrZW4gcGFydC4AAAAACnJlcHV0YXRpb24AAAAAAAEAAAAAAAAAA3dobwAAAAATAAAAAQAAB9AAAAAKUmVwdXRhdGlvbgAA",
         "AAAAAAAAAFVSZXN1bHQgb2YgYSBmaW5pc2hlZCByb3VuZCAoMC1iYXNlZCkuIFBhbmljcyB3aXRoIE5vdEZvdW5kIHdoaWxlIGl0IGlzIHN0aWxsIHJ1bm5pbmcuAAAAAAAACnJvdW5kX2luZm8AAAAAAAIAAAAAAAAAAmlkAAAAAAAEAAAAAAAAAAVyb3VuZAAAAAAAAAQAAAABAAAH0AAAAAtSb3VuZFJlY29yZAA=",
+        "AAAAAAAAAFJgbGVnYWN5YDogdGhlIG9yaWdpbmFsIENpcmNsZUZpIGRlcGxveW1lbnQgd2hvc2UgY3JlZGl0IGhpc3Rvcnkgc2hvdWxkIGFsc28gY291bnQuAAAAAAANX19jb25zdHJ1Y3RvcgAAAAAAAAEAAAAAAAAABmxlZ2FjeQAAAAAD6AAAABMAAAAA",
+        "AAAAAAAAAD1FeGFjdGx5IHdoYXQgYHdob2Agd291bGQgbG9jayBpZiB0aGV5IGpvaW5lZCBjaXJjbGUgYGlkYCBub3cuAAAAAAAAD2pvaW5fY29sbGF0ZXJhbAAAAAACAAAAAAAAAAJpZAAAAAAABAAAAAAAAAADd2hvAAAAABMAAAABAAAACw==",
+        "AAAAAAAAAFxQZXJjZW50IG9mIHRoZSBmdWxsIGNvbGxhdGVyYWwgYHdob2AgaGFzIHRvIGxvY2ssIGZyb20gdGhlaXIgcmVjb3JkZWQgaGlzdG9yeSAoc2VlIGBUSUVSU2ApLgAAABJjb2xsYXRlcmFsX3BlcmNlbnQAAAAAAAEAAAAAAAAAA3dobwAAAAATAAAAAQAAAAQ=",
         "AAAAAAAAAKhDb2xsYXRlcmFsIGZvciB0aGUgbWVtYmVyIHdobyByZWNlaXZlcyB0aGUgcG90IGF0IGBwb3NpdGlvbmAgKDEtYmFzZWQpOiB0aGUgcGF5bWVudHMKdGhleSBzdGlsbCBvd2UgYWZ0ZXJ3YXJkcywgYGFtb3VudCAqIChzaXplIC0gcG9zaXRpb24pYC4gVGhlIGxhc3QgcmVjZWl2ZXIgbG9ja3MgMC4AAAATcmVxdWlyZWRfY29sbGF0ZXJhbAAAAAACAAAAAAAAAAJpZAAAAAAABAAAAAAAAAAIcG9zaXRpb24AAAAEAAAAAQAAAAs=" ]),
       options
     )
@@ -264,6 +281,8 @@ export class Client extends ContractClient {
         contribute: this.txFromJSON<null>,
         reputation: this.txFromJSON<Reputation>,
         round_info: this.txFromJSON<RoundRecord>,
+        join_collateral: this.txFromJSON<i128>,
+        collateral_percent: this.txFromJSON<u32>,
         required_collateral: this.txFromJSON<i128>
   }
 }

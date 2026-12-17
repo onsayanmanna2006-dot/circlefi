@@ -4,9 +4,12 @@ export const MOCK = process.env.NEXT_PUBLIC_MOCK !== "false";
 export const NETWORK = {
   rpcUrl: process.env.NEXT_PUBLIC_RPC_URL || "https://soroban-testnet.stellar.org",
   passphrase: process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE || "Test SDF Network ; September 2015",
-  contractId: process.env.NEXT_PUBLIC_CONTRACT_ID || "CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR",
+  contractId: process.env.NEXT_PUBLIC_CONTRACT_ID || "CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ",
   tokenId: process.env.NEXT_PUBLIC_TOKEN_ID || "CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK",
 };
+
+/** The original deployment (bidding demo, 11 transactions). Kept as history source for the current contract. */
+export const ORIGINAL_CONTRACT_ID = "CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR";
 
 export const EXPLORER = "https://stellar.expert/explorer/testnet";
 export const txUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;

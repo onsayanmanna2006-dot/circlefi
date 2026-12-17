@@ -91,6 +91,21 @@ export async function POST(req: Request) {
 }
 
 /** Public addresses of the demo members, so the page can show them and read their credit history. */
-export function GET() {
-  return NextResponse.json({ members: keys().map((k) => k.publicKey()) });
+export async function GET() {
+  const kps = keys();
+  const members = kps.map((k) => k.publicKey());
+  if (kps.length < 4) return NextResponse.json({ members });
+  try {
+    const reader = new Client({ contractId: NETWORK.contractId, networkPassphrase: NETWORK.passphrase, rpcUrl: NETWORK.rpcUrl, publicKey: members[0] });
+    const history = await Promise.all(
+      members.map(async (who) => ({
+        percent: (await reader.collateral_percent({ who })).result,
+        paid: (await reader.reputation({ who })).result.rounds_paid_on_time,
+        missed: (await reader.reputation({ who })).result.defaults,
+      })),
+    );
+    return NextResponse.json({ members, history });
+  } catch {
+    return NextResponse.json({ members });
+  }
 }

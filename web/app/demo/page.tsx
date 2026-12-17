@@ -18,22 +18,33 @@ const NAMES = ["Valentina", "Mehmet", "Priya", "Diego"];
 const ROUND_MS = 100_000; // matches the demo circle's 100 s round
 
 type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode };
-interface Row { label: string; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
-interface Summary { mode: string; winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
+interface Row { label: string; note?: boolean; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
+interface Hist { percent: number; paid: number; missed: number }
+interface Summary { retained?: number; mode: string; winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
 
 /** The script for one run. Fixed and Random need no wait: everyone pays, so the payout is allowed at once. Bidding adds bids and Diego's skip. */
-function rowsFor(mode: DemoMode): Omit<Row, "state">[] {
-  const seatLock = [30, 20, 10, 0]; // Fixed order locks the seat's own collateral
+const lockFor = (base: number, pct = 100) => Math.ceil((base * pct) / 100);
+function rowsFor(mode: DemoMode, hist?: Hist[]): Omit<Row, "state">[] {
+  const seatBase = [30, 20, 10, 0]; // Fixed order locks the seat's own collateral
+  const base = (i: number) => (mode === "fixed" ? seatBase[i] : 30);
+  const reduced = hist ? NAMES.map((_, i) => hist[i].percent < 100 && base(i) > 0) : [];
+  const note: Omit<Row, "state">[] = reduced.some(Boolean)
+    ? NAMES.flatMap((n, i) =>
+        reduced[i]
+          ? [{ label: `${n} has a clean history (${hist![i].paid} paid on time, ${hist![i].missed} missed), so ${n} locks ${lockFor(base(i), hist![i].percent)} USDC instead of ${base(i)}.`, note: true }]
+          : [],
+      )
+    : [];
   const joins = NAMES.map((n, i) => ({
-    label: `${n} joins and locks ${mode === "fixed" ? seatLock[i] : 30} USDC collateral`,
+    label: `${n} joins and locks ${lockFor(base(i), hist?.[i].percent)} USDC collateral`,
     call: (id: number): Call => ({ step: "join", id, who: i }),
   }));
   const pay = (i: number) => ({ label: `${NAMES[i]} pays 10 USDC`, call: (id: number): Call => ({ step: "pay", id, who: i }) });
   const payout = { label: "Anyone triggers the payout", call: (id: number): Call => ({ step: "payout", id }) };
   const create = { label: `Create a circle: 4 members, 10 USDC a round, ${MODES.find((m) => m.value === mode)!.label.toLowerCase()} payouts` };
-  if (mode !== "bidding") return [create, ...joins, ...[0, 1, 2, 3].map(pay), payout];
+  if (mode !== "bidding") return [create, ...note, ...joins, ...[0, 1, 2, 3].map(pay), payout];
   return [
-    create, ...joins,
+    create, ...note, ...joins,
     { label: "Mehmet bids a 5 USDC discount", call: (id) => ({ step: "bid", id, who: 1, discount: 5 }) },
     { label: "Priya outbids with a 12 USDC discount", call: (id) => ({ step: "bid", id, who: 2, discount: 12 }) },
     ...[0, 1, 2].map(pay),
@@ -76,7 +87,8 @@ function Demo() {
     setRunning(true);
     setError(null);
     setSummary(null);
-    const ROWS = rowsFor(mode);
+    const hist: Hist[] | undefined = await fetch("/api/demo").then((r) => r.json()).then((j) => j.history).catch(() => undefined);
+    const ROWS = rowsFor(mode, hist);
     setRows(ROWS.map((r) => ({ ...r, state: "todo" })));
     let id = 0;
     let roundStart = 0;
@@ -89,6 +101,8 @@ function Demo() {
           id = r.id!;
           setCircle(id);
           patch(i, { state: "done", hash: r.hash });
+        } else if (row.note) {
+          patch(i, { state: "done" });
         } else if (row.call) {
           const r = await post(row.call(id));
           if (row.label.startsWith("Diego joins")) roundStart = Date.now(); // the last seat starts round one
@@ -106,7 +120,12 @@ function Demo() {
           patch(i, { state: "done" });
         }
       }
-      setSummary((await post({ step: "summary", id })) as unknown as Summary);
+      const sum = (await post({ step: "summary", id })) as unknown as Summary;
+      // Round one pays seat 1, whose full requirement is 30. A reduced locker has the difference withheld from the prize.
+      const w = sum.winner;
+      const lock = lockFor(mode === "fixed" ? [30, 20, 10, 0][w] : 30, hist?.[w]?.percent);
+      sum.retained = Math.max(0, 30 - lock);
+      setSummary(sum);
     } catch (e) {
       clearInterval(timer.current);
       setError(e instanceof Error ? e.message : String(e));
@@ -192,16 +211,22 @@ function Demo() {
             </li>
             <li>
               {NAMES[summary.winner]} won with a <span className="tnum text-paper">{usdc(summary.discount)} USDC</span> discount and received{" "}
-              <span className="tnum text-paper">{usdc(String(BigInt(summary.pot) - BigInt(summary.discount)))} USDC</span>; the other three got{" "}
+              <span className="tnum text-paper">{usdc(String(BigInt(summary.pot) - BigInt(summary.discount) - BigInt(summary.retained ?? 0) * 10_000_000n))} USDC</span>; the other three got{" "}
               <span className="tnum text-paper">{usdc(String(BigInt(summary.discount) / 3n))} USDC</span> each.
             </li>
             <li>
               Diego’s collateral is now <span className="tnum text-paper">{usdc(summary.locked[3])} USDC</span> of the 30 he locked.
             </li></>) : (
             <li>
-              {NAMES[summary.winner]} {summary.mode === "Random" ? "was drawn by the contract and" : "held the next seat and"} received the full pot of{" "}
+              {NAMES[summary.winner]} {summary.mode === "Random" ? "was drawn by the contract and" : "held the next seat and"} received the pot of{" "}
               <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>.
             </li>
+            )}
+            {!!summary.retained && (
+              <li>
+                <span className="tnum text-paper">{summary.retained} USDC</span> of {NAMES[summary.winner]}’s prize was held back and added to the collateral, because{" "}
+                {NAMES[summary.winner]} locked less upfront. It is returned at the end, and it means the circle stays covered even if {NAMES[summary.winner]} stops paying.
+              </li>
             )}
           </ul>
           <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-6 sm:grid-cols-4">
