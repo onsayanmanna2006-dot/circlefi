@@ -14,46 +14,33 @@ const MODES: { value: DemoMode; label: string; blurb: string }[] = [
   { value: "bidding", label: "Bidding", blurb: "Members bid a discount to take the pot early, and the discount is shared with the rest of the circle." },
 ];
 
-/** Reads ?mode= so the landing page's "Know more" links preselect the matching mode. */
-function ModePicker() {
-  const q = useSearchParams().get("mode");
-  const [mode, setMode] = useState<DemoMode>(MODES.some((m) => m.value === q) ? (q as DemoMode) : "bidding");
-  const current = MODES.find((m) => m.value === mode)!;
-  return (
-    <div className="mt-8">
-      <Segmented
-        label="Payout mode"
-        value={mode}
-        onChange={(m) => {
-          setMode(m);
-          window.history.replaceState(null, "", `?mode=${m}`);
-        }}
-        options={MODES.map((m) => ({ value: m.value, label: m.label }))}
-      />
-      <p className="mt-3 max-w-prose text-sm text-paper-2">
-        {current.blurb}
-        {mode !== "bidding" && " The sample circle below runs on testnet in bidding mode, the one with the most moving parts."}
-      </p>
-    </div>
-  );
-}
-
 const NAMES = ["Valentina", "Mehmet", "Priya", "Diego"];
 const ROUND_MS = 100_000; // matches the demo circle's 100 s round
 
-type Call = { step: string; id?: number; who?: number; discount?: number };
+type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode };
 interface Row { label: string; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
-interface Summary { winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
+interface Summary { mode: string; winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
 
-const ROWS: Omit<Row, "state">[] = [
-  { label: "Create a circle: 4 members, 10 USDC a round, bid-for-the-pot payouts" },
-  ...NAMES.map((n, i) => ({ label: `${n} joins and locks 30 USDC collateral`, call: (id: number): Call => ({ step: "join", id, who: i }) })),
-  { label: "Mehmet bids a 5 USDC discount", call: (id) => ({ step: "bid", id, who: 1, discount: 5 }) },
-  { label: "Priya outbids with a 12 USDC discount", call: (id) => ({ step: "bid", id, who: 2, discount: 12 }) },
-  ...[0, 1, 2].map((i) => ({ label: `${NAMES[i]} pays 10 USDC`, call: (id: number): Call => ({ step: "pay", id, who: i }) })),
-  { label: "Diego skips. Wait for the round to end…" },
-  { label: "Anyone triggers the payout", call: (id) => ({ step: "payout", id }) },
-];
+/** The script for one run. Fixed and Random need no wait: everyone pays, so the payout is allowed at once. Bidding adds bids and Diego's skip. */
+function rowsFor(mode: DemoMode): Omit<Row, "state">[] {
+  const seatLock = [30, 20, 10, 0]; // Fixed order locks the seat's own collateral
+  const joins = NAMES.map((n, i) => ({
+    label: `${n} joins and locks ${mode === "fixed" ? seatLock[i] : 30} USDC collateral`,
+    call: (id: number): Call => ({ step: "join", id, who: i }),
+  }));
+  const pay = (i: number) => ({ label: `${NAMES[i]} pays 10 USDC`, call: (id: number): Call => ({ step: "pay", id, who: i }) });
+  const payout = { label: "Anyone triggers the payout", call: (id: number): Call => ({ step: "payout", id }) };
+  const create = { label: `Create a circle: 4 members, 10 USDC a round, ${MODES.find((m) => m.value === mode)!.label.toLowerCase()} payouts` };
+  if (mode !== "bidding") return [create, ...joins, ...[0, 1, 2, 3].map(pay), payout];
+  return [
+    create, ...joins,
+    { label: "Mehmet bids a 5 USDC discount", call: (id) => ({ step: "bid", id, who: 1, discount: 5 }) },
+    { label: "Priya outbids with a 12 USDC discount", call: (id) => ({ step: "bid", id, who: 2, discount: 12 }) },
+    ...[0, 1, 2].map(pay),
+    { label: "Diego skips. Wait for the round to end…" },
+    payout,
+  ];
+}
 
 const usdc = (units: string) => (Number(units) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
@@ -65,7 +52,17 @@ async function post(body: Call): Promise<{ hash?: string; id?: number } & Record
 }
 
 export default function DemoPage() {
-  const [rows, setRows] = useState<Row[]>(ROWS.map((r) => ({ ...r, state: "todo" })));
+  return (
+    <Suspense fallback={null}>
+      <Demo />
+    </Suspense>
+  );
+}
+
+function Demo() {
+  const q = useSearchParams().get("mode");
+  const [mode, setMode] = useState<DemoMode>(MODES.some((m) => m.value === q) ? (q as DemoMode) : "bidding");
+  const [rows, setRows] = useState<Row[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -79,6 +76,7 @@ export default function DemoPage() {
     setRunning(true);
     setError(null);
     setSummary(null);
+    const ROWS = rowsFor(mode);
     setRows(ROWS.map((r) => ({ ...r, state: "todo" })));
     let id = 0;
     let roundStart = 0;
@@ -87,13 +85,13 @@ export default function DemoPage() {
         patch(i, { state: "run" });
         const row = ROWS[i];
         if (i === 0) {
-          const r = await post({ step: "create" });
+          const r = await post({ step: "create", mode });
           id = r.id!;
           setCircle(id);
           patch(i, { state: "done", hash: r.hash });
         } else if (row.call) {
           const r = await post(row.call(id));
-          if (row.label.includes("Diego joins")) roundStart = Date.now(); // the last seat starts round one
+          if (row.label.startsWith("Diego joins")) roundStart = Date.now(); // the last seat starts round one
           patch(i, { state: "done", hash: r.hash });
         } else {
           // Round deadline: contributions close and Diego's collateral will cover him.
@@ -125,12 +123,25 @@ export default function DemoPage() {
       <h1 className="display text-[clamp(2.75rem,6vw,4.5rem)]">Try the demo</h1>
       <p className="mt-3 max-w-xl text-lg text-paper-2">
         Runs a real circle on Stellar testnet with four pre-funded wallets, so there is nothing to install or sign. Diego misses a payment and his
-        collateral covers it. It takes about two minutes.
+        collateral covers it in bidding mode. Pick a payout mode below; the run uses the one you select.
       </p>
 
-      <Suspense fallback={null}>
-        <ModePicker />
-      </Suspense>
+      <div className="mt-8">
+        <Segmented
+          label="Payout mode"
+          value={mode}
+          onChange={(m) => {
+            if (running) return;
+            setMode(m);
+            setRows([]);
+            setSummary(null);
+            setError(null);
+            window.history.replaceState(null, "", `?mode=${m}`);
+          }}
+          options={MODES.map((m) => ({ value: m.value, label: m.label }))}
+        />
+        <p className="mt-3 max-w-prose text-sm text-paper-2">{MODES.find((m) => m.value === mode)!.blurb}</p>
+      </div>
 
       <div className="mt-8 flex flex-wrap items-center gap-4">
         <Button size="lg" onClick={() => void run()} disabled={running}>{running ? "Running on testnet…" : started ? "Run it again" : "Run the sample circle"}</Button>
@@ -138,6 +149,9 @@ export default function DemoPage() {
           View contract on Stellar Expert (testnet)
         </a>
       </div>
+      <p className="mt-3 text-sm text-paper-3">
+        {mode === "bidding" ? "Takes about 2.5 minutes, including a ~54s round countdown." : "Takes about a minute: everyone pays, so no countdown is needed."}
+      </p>
 
       {error && <div className="mt-6"><ErrorState message={error} onRetry={() => void run()} /></div>}
 
@@ -171,6 +185,7 @@ export default function DemoPage() {
         >
           <h2 className="display text-3xl">What the contract did</h2>
           <ul className="mt-5 space-y-3 text-paper-2">
+            {summary.mode === "Bid" ? (<>
             <li>
               The pot was full: <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>, including{" "}
               <span className="tnum text-paper">{usdc(summary.covered)} USDC</span> taken from {summary.missed.map((m) => NAMES[m]).join(", ")}’s collateral.
@@ -182,7 +197,12 @@ export default function DemoPage() {
             </li>
             <li>
               Diego’s collateral is now <span className="tnum text-paper">{usdc(summary.locked[3])} USDC</span> of the 30 he locked.
+            </li></>) : (
+            <li>
+              {NAMES[summary.winner]} {summary.mode === "Random" ? "was drawn by the contract and" : "held the next seat and"} received the full pot of{" "}
+              <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>.
             </li>
+            )}
           </ul>
           <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-6 sm:grid-cols-4">
             {NAMES.map((n, i) => (
@@ -193,7 +213,7 @@ export default function DemoPage() {
               </div>
             ))}
           </dl>
-          <p className="mt-4 text-xs text-paper-3">Credit history is read from the contract and adds up across every demo run. Circle #{circle} stays open on testnet.</p>
+          <p className="mt-4 text-xs text-paper-3">Credit history is read live from the contract and accumulates across demo runs, so counts (Diego’s missed payments included) keep growing. Circle #{circle} stays open on testnet.</p>
         </motion.section>
       )}
     </div>
