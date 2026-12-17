@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { CircleRing, ContractLink, Countdown, MODE_LABEL, PotProgress, ShareButton, StatusChip, TxLink, TxProgress, terms } from "@/components/circle-parts";
 import { Avatar } from "@/components/brand";
 import { LeaveCircle } from "@/components/leave-circle";
@@ -14,8 +14,9 @@ import { bidEnds, bidOpen, circlefi, collateralPercent, reducedLock, deadlinePas
 import { accountUrl, MOCK } from "@/lib/config";
 import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber, toUnits } from "@/lib/format";
-import { useCircle, useNow, useReputation, usePayouts, useTx } from "@/lib/hooks";
+import { useCircle, useNow, useReputation, useStrictQuote, usePayouts, useTx } from "@/lib/hooks";
 import { circleName, displayName } from "@/lib/names";
+import { DENOMS, localFor, quoteTime } from "@/lib/reflector";
 import type { Circle } from "@/lib/types";
 
 export default function CirclePage() {
@@ -121,6 +122,13 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
     if (a.kind === "withdraw") void tx.run((on) => circlefi.withdraw(c.id, me, on));
   };
 
+  // A local-currency circle (?cur=MXN&local=200, from the creator's link): show the pay-time price and block payment without a fresh one.
+  const qs = useSearchParams();
+  const cur = qs.get("cur");
+  const denom = !MOCK && cur && DENOMS.includes(cur as never) && cur !== "USD" ? cur : null;
+  const fx = useStrictQuote(denom);
+  const payBlocked = !!denom && action.kind === "pay" && !fx.quote;
+
   const amountLocal = formatLocal(toNumber(c.amount), currency, quote);
   const copy: Record<Action["kind"], { label: string; help: string; enabled: boolean }> = {
     connect: { label: MOCK ? "Use demo wallet" : "Connect Freighter", help: "Connect a wallet to join, pay or trigger the payout.", enabled: true },
@@ -148,7 +156,7 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
     pay: {
       label: `Pay ${formatUnits(c.amount)} USDC for round ${c.round + 1}`,
       help: `≈ ${amountLocal}. This round’s pot goes to ${rcv ? displayName(rcv, me) : "the next member"}.`,
-      enabled: true,
+      enabled: !payBlocked,
     },
     "paid-waiting": isMember(c, me)
       ? { label: `You’ve paid round ${c.round + 1}`, help: c.mode === "Bid" ? "The payout opens once the bid window has closed and everyone has paid or the deadline passes." : "The payout opens when everyone has paid or the deadline passes.", enabled: false }
@@ -223,6 +231,27 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
           >
             {busy ? (tx.status === "signing" ? "Waiting for approval…" : "Submitting…") : a.label}
           </Button>
+        )}
+        {denom && action.kind === "pay" && (
+          <div className="mt-4 rounded-2xl border border-line-2 p-4 text-sm" aria-live="polite">
+            {fx.loading ? (
+              <p className="text-paper-2">Reading the Reflector price…</p>
+            ) : fx.quote ? (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                <dt className="text-paper-2">Circle</dt>
+                <dd className="tnum">{qs.get("local") ?? "?"} {denom} per round</dd>
+                <dt className="text-paper-2">Rate</dt>
+                <dd className="tnum">1 USDC = {fx.quote.perUsd.toFixed(2)} {denom}</dd>
+                <dt className="text-paper-2">You pay</dt>
+                <dd className="tnum">{formatUnits(c.amount)} USDC ≈ {localFor(toNumber(c.amount), fx.quote).toFixed(2)} {denom}</dd>
+                <dd className="col-span-2 mt-1 text-xs text-paper-3">
+                  Price from Reflector, updated {quoteTime(fx.quote)}. The contract charges the USDC amount fixed at creation; it does not re-price rounds.
+                </dd>
+              </dl>
+            ) : (
+              <p className="text-coral">{fx.error} Payment is blocked until a fresh price is available.</p>
+            )}
+          </div>
         )}
         {tx.status === "idle" && <p className="mt-3 text-sm leading-relaxed text-paper-2">{a.help}</p>}
         <TxProgress status={tx.status} hash={tx.hash} error={tx.error} onRetry={() => (tx.reset(), run(action))} />

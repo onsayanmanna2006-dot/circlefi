@@ -286,7 +286,7 @@ export function ShareButton({ id }: { id: number }) {
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(location.origin), []);
-  const url = `${origin}/circle/${id}`;
+  const url = `${origin}/circle/${id}${typeof location === "undefined" ? "" : location.search}`; // keeps ?cur=&local= so joiners see the denomination
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);

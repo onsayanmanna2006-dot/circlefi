@@ -66,7 +66,58 @@ export default function DemoPage() {
   return (
     <Suspense fallback={null}>
       <Demo />
+      <LocalSample />
     </Suspense>
+  );
+}
+
+interface Quote { code: string; perUsd: number; at: number }
+/** A circle sized in Mexican pesos: price read from Reflector, USDC amount derived, one member pays with the quote shown. */
+function LocalSample() {
+  const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
+  const [out, setOut] = useState<{ quote: Quote; usdc: number; local: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const LOCAL = 200;
+  async function go() {
+    setBusy(true); setErr(null); setOut(null); setSteps([]);
+    const add = (label: string, hash?: string) => setSteps((s) => [...s, { label, hash }]);
+    try {
+      const made = await post({ step: "create", mode: "fixed", local: { code: "MXN", amount: LOCAL } } as Call & { local: unknown });
+      const q = (made as unknown as { quote: Quote }).quote;
+      add(`Create a circle of ${LOCAL} MXN a round. Reflector price: 1 USDC = ${q.perUsd.toFixed(2)} MXN, so ${(made as unknown as { usdc: number }).usdc} USDC`, made.hash);
+      for (let i = 0; i < 4; i++) add(`${NAMES[i]} joins`, (await post({ step: "join", id: made.id, who: i })).hash);
+      const paid = (await post({ step: "pay", id: made.id, who: 0, quote: "MXN" } as Call & { quote: string })) as unknown as { hash: string; quote: Quote; usdc: number };
+      add("Valentina pays; the price is re-read first and a stale one would block this", paid.hash);
+      setOut({ quote: paid.quote, usdc: paid.usdc, local: paid.usdc * paid.quote.perUsd });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-3xl px-5 pb-16 pt-12 sm:px-8">
+      <h2 className="display text-3xl">Local-currency circle (MXN)</h2>
+      <p className="mt-3 max-w-xl text-paper-2">
+        A tanda sized in pesos. Reflector’s oracle gives the peso price, the contract holds USDC. TRY and INR are on Reflector’s mainnet feed only, so the testnet demo uses MXN.
+      </p>
+      <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the MXN sample"}</Button></div>
+      {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}
+      <ol className="mt-6 space-y-2 text-sm">
+        {steps.map((s, i) => (
+          <li key={i} className="flex gap-3"><span className="flex-1">{s.label}</span>
+            {s.hash && <a className="shrink-0 text-xs text-verdigris hover:underline" href={txUrl(s.hash)} target="_blank" rel="noreferrer">View on Stellar Expert (testnet)</a>}
+          </li>
+        ))}
+      </ol>
+      {out && (
+        <p className="surface-hi mt-6 rounded-2xl p-5 text-sm text-paper-2">
+          Paid <span className="tnum text-paper">{out.usdc} USDC</span> ≈ <span className="tnum text-paper">{out.local.toFixed(2)} MXN</span> at 1 USDC = {out.quote.perUsd.toFixed(2)} MXN.
+          Price from Reflector (testnet FX oracle), updated {new Date(out.quote.at * 1000).toLocaleTimeString()}. The USDC amount is fixed on-chain when the circle is created; re-pricing later rounds on-chain is on the roadmap.
+        </p>
+      )}
+    </div>
   );
 }
 

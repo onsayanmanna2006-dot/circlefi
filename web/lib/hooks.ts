@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { circlefi, explainError, isCancellation, onChange } from "./circlefi";
 import { MOCK } from "./config";
+import { PriceError, reflectorQuote, type PriceQuote } from "./reflector";
 import type { Circle, OnStatus, Payout, Reputation, TxStatus } from "./types";
 
 interface Async<T> {
@@ -89,4 +90,22 @@ export function useTx<T>() {
 
   const reset = useCallback(() => (setStatus("idle"), setError(null), setHash(null)), []);
   return { status, hash, error, run, reset, pending: status === "signing" || status === "submitting" };
+}
+
+/** Strict pay-time price: `quote` is set only when Reflector has a fresh price; otherwise `error` says why. Refreshes every minute. */
+export function useStrictQuote(code: string | null) {
+  const [state, setState] = useState<{ quote?: PriceQuote; error?: string; loading: boolean }>({ loading: !!code });
+  useEffect(() => {
+    if (!code) return setState({ loading: false });
+    let live = true;
+    const load = () =>
+      reflectorQuote(code)
+        .then((quote) => live && setState({ quote, loading: false }))
+        .catch((e) => live && setState({ error: e instanceof PriceError ? e.message : "The price could not be read.", loading: false }));
+    setState((s) => ({ ...s, loading: true }));
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => (live = false, clearInterval(t));
+  }, [code]);
+  return state;
 }

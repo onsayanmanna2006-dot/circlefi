@@ -9,10 +9,11 @@ import { Minus, Plus, Shield } from "@/components/icons";
 import { useCurrency, useWallet } from "@/components/providers";
 import { Button, Field, Segmented } from "@/components/ui";
 import { circlefi, lockOnJoin, requiredCollateral } from "@/lib/circlefi";
+import { DENOMS, quoteTime, usdcFor, type Denom } from "@/lib/reflector";
 import { MOCK } from "@/lib/config";
 import { CULTURE, CURRENCIES, formatLocal, type Currency } from "@/lib/fx";
 import { formatUnits, MONTH, spanLabel, toNumber, toUnits, WEEK } from "@/lib/format";
-import { useTx } from "@/lib/hooks";
+import { useStrictQuote, useTx } from "@/lib/hooks";
 import type { PayoutMode } from "@/lib/types";
 import { circleName, saveCircleName } from "@/lib/names";
 
@@ -30,6 +31,7 @@ export default function CreatePage() {
   const { address: me, connect } = useWallet();
   const { currency, setCurrency, quote } = useCurrency();
   const [amountText, setAmountText] = useState("100");
+  const [denom, setDenom] = useState<Denom>("USD");
   const [name, setName] = useState("");
   const [size, setSizeValue] = useState(6);
   const [sizeText, setSizeText] = useState("6");
@@ -40,8 +42,11 @@ export default function CreatePage() {
   const [createdId, setCreatedId] = useState<number | null>(null);
   const tx = useTx<unknown>();
 
-  const parsed = toUnits(amountText);
-  const amountOk = parsed !== null && parsed > 0n && parsed <= 1_000_000n * 10_000_000n;
+  // Local-currency circle: the member types a local amount, the USDC amount is fixed from Reflector's price now.
+  const fx = useStrictQuote(denom === "USD" ? null : denom);
+  const localNum = Number(amountText);
+  const parsed = denom === "USD" ? toUnits(amountText) : fx.quote && localNum > 0 ? toUnits(usdcFor(localNum, fx.quote).toFixed(2)) : null;
+  const amountOk = parsed !== null && parsed > 0n && parsed <= 1_000_000n * 10_000_000n && (denom === "USD" || /^\d+(\.\d{1,2})?$/.test(amountText));
   const amount = amountOk ? parsed : null; // null until the input is valid; the preview shows nothing meanwhile
   // The creator takes seat 1: Fixed locks seat 1's requirement, Random and Bid lock the worst case, which is the same value.
   const collateral = useMemo(() => (amount ? lockOnJoin({ amount, size, mode, members: [] }) : null), [amount, size, mode]);
@@ -78,7 +83,7 @@ export default function CreatePage() {
     // The creator takes seat 1, which also locks their collateral. A retry after a failed join skips creating again.
     setStep("join");
     const joined = await tx.run((on) => circlefi.join(id, who, on));
-    if (joined.ok) router.push(`/circle/${id}`);
+    if (joined.ok) router.push(`/circle/${id}${denom === "USD" ? "" : `?cur=${denom}&local=${amountText}`}`);
   }
 
   return (
@@ -108,7 +113,11 @@ export default function CreatePage() {
             />
           </Field>
 
-          <Field label="Each member pays" htmlFor="amount" hint={amountOk ? `≈ ${formatLocal(toNumber(amount!), currency, quote)}` : undefined}>
+          <Field label="Denominated in" htmlFor="denom" hint="USD is the default. A local currency is converted to USDC once, now.">
+            <Segmented size="sm" label="Denominated in" value={denom} onChange={(d) => setDenom(d as Denom)} options={DENOMS.map((d) => ({ value: d, label: d }))} />
+          </Field>
+
+          <Field label="Each member pays" htmlFor="amount" hint={denom !== "USD" ? undefined : amountOk ? `≈ ${formatLocal(toNumber(amount!), currency, quote)}` : undefined}>
             <div className={`flex h-16 items-center rounded-2xl border bg-ink-3 px-5 transition-colors focus-within:border-paper ${amountOk || !amountText ? "border-line-2" : "border-coral"}`}>
               <input
                 id="amount"
@@ -121,8 +130,17 @@ export default function CreatePage() {
                 className="display tnum w-full bg-transparent text-4xl outline-none placeholder:text-paper-3"
                 placeholder="100"
               />
-              <span className="text-paper-2">USDC</span>
+              <span className="text-paper-2">{denom === "USD" ? "USDC" : denom}</span>
             </div>
+            {denom !== "USD" && (
+              <p className="text-sm text-paper-2" aria-live="polite">
+                {fx.loading ? "Reading the Reflector price…" : fx.error ? <span className="text-coral">{fx.error} You can’t create a local-currency circle without a fresh price.</span> : fx.quote && amount ? (
+                  <>
+                    = <span className="tnum text-paper">{formatUnits(amount)} USDC</span> at 1 USDC = {fx.quote.perUsd.toFixed(2)} {denom} · price from Reflector, updated {quoteTime(fx.quote)}. The USDC amount is fixed on-chain at creation; the contract does not re-price later rounds.
+                  </>
+                ) : null}
+              </p>
+            )}
             {!amountOk && amountText && (
               <p id="amount-err" className="text-sm text-coral">Enter an amount above 0, with up to 7 decimals.</p>
             )}

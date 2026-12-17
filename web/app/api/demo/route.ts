@@ -5,6 +5,7 @@ import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
 import { NextResponse } from "next/server";
 import { NETWORK } from "@/lib/config";
 import { Client } from "@/lib/contract/bindings";
+import { reflectorQuote, usdcFor } from "@/lib/reflector";
 
 export const maxDuration = 60;
 
@@ -18,8 +19,8 @@ const keys = () =>
   (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
 
 type Step =
-  | { step: "create"; mode?: "fixed" | "random" | "bidding" }
-  | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number }
+  | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS"; amount: number } }
+  | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number; quote?: string }
   | { step: "payout" | "summary"; id: number };
 
 export async function POST(req: Request) {
@@ -40,12 +41,15 @@ export async function POST(req: Request) {
   try {
     if (body.step === "create") {
       const c = as(kps[0]);
+      // Local-currency sample: the server reads the Reflector price itself, so the client cannot choose the amount.
+      const q = body.local && ["MXN", "ARS"].includes(body.local.code) && body.local.amount > 0 && body.local.amount <= 100_000 ? await reflectorQuote(body.local.code) : null;
+      const usdc = q ? usdcFor(body.local!.amount, q) : null;
       const tx = await c.create({
-        creator: kps[0].publicKey(), token: NETWORK.tokenId, amount: DEMO.amount, size: DEMO.size,
+        creator: kps[0].publicKey(), token: NETWORK.tokenId, amount: usdc ? BigInt(Math.round(usdc * 100)) * (U / 100n) : DEMO.amount, size: DEMO.size,
         period: DEMO.period, mode: { tag: MODE_TAG[body.mode ?? "bidding"] ?? "Bid", values: undefined }, bid_window: DEMO.bidWindow,
       });
       const sent = await tx.signAndSend();
-      return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, id: Number(sent.result) });
+      return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, id: Number(sent.result), usdc, quote: q });
     }
 
     // Every other step must target a circle shaped like the demo and belonging to the demo wallets.
@@ -53,7 +57,7 @@ export async function POST(req: Request) {
     const reader = as(kps[0]);
     const c = (await reader.get({ id })).result;
     const mine = new Set(kps.map((k) => k.publicKey()));
-    if (c.size !== DEMO.size || !["Fixed", "Random", "Bid"].includes(c.mode.tag) || BigInt(c.amount) !== DEMO.amount || BigInt(c.period) !== DEMO.period || c.members.some((m) => !mine.has(m)))
+    if (c.size !== DEMO.size || !["Fixed", "Random", "Bid"].includes(c.mode.tag) || c.amount <= 0n || BigInt(c.amount) > 100n * U || BigInt(c.period) !== DEMO.period || c.members.some((m) => !mine.has(m)))
       return NextResponse.json({ error: "That is not a demo circle." }, { status: 400 });
 
     if (body.step === "summary") {
@@ -71,6 +75,8 @@ export async function POST(req: Request) {
       });
     }
 
+    // Pay-time quote (local-currency circles): read the price first; a missing or stale price throws and nothing is paid.
+    const q = body.step === "pay" && body.quote ? await reflectorQuote(body.quote) : null;
     const kp = kps["who" in body ? body.who : 0];
     if (!kp) return NextResponse.json({ error: "Bad request." }, { status: 400 });
     const client = as(kp);
@@ -83,7 +89,7 @@ export async function POST(req: Request) {
       : null;
     if (!tx) return NextResponse.json({ error: "Bad request." }, { status: 400 });
     const sent = await tx.signAndSend();
-    return NextResponse.json({ hash: sent.sendTransactionResponse?.hash });
+    return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, quote: q, usdc: q ? Number(c.amount) / Number(U) : null });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ error: (msg.match(/Error\(Contract, #\d+\)/)?.[0] ?? msg).slice(0, 200) }, { status: 502 });
