@@ -400,3 +400,42 @@ fn leave_refunds_collateral() {
     assert_eq!(t.bal(0), 1_000);
     assert_eq!(t.client.get(&id).members, vec![&t.env, t.members[1].clone()]);
 }
+
+#[test]
+fn payout_maths_pot_40_discount_12() {
+    // The worked example from the README: 4 members, 10 a round -> pot 40.
+    let t = setup(4);
+    let id = t.client.create(&t.members[0], &t.token.address, &10, &4, &PERIOD, &PayoutMode::Bid, &BID_WINDOW);
+    t.join_all(id);
+    t.client.bid(&id, &t.members[2], &12);
+    t.pay_all(id, &[]);
+    t.advance(BID_WINDOW);
+    let before: std::vec::Vec<i128> = (0..4).map(|i| t.bal(i)).collect();
+    assert_eq!(t.client.payout(&id), t.members[2]);
+    assert_eq!(t.bal(2) - before[2], 28); // 40 - 12
+    for i in [0, 1, 3] {
+        assert_eq!(t.bal(i) - before[i], 4); // 12 / 3
+    }
+    t.assert_solvent(id);
+}
+
+#[test]
+fn rejects_bad_amounts_and_outsiders() {
+    let t = setup(3);
+    let bad = |amount: i128, size: u32| {
+        t.client.try_create(&t.members[0], &t.token.address, &amount, &size, &PERIOD, &PayoutMode::Fixed, &0)
+    };
+    fails(bad(0, 3), Error::BadParams);
+    fails(bad(-5, 3), Error::BadParams);
+    fails(bad(AMOUNT, 1), Error::BadParams);
+    fails(bad(AMOUNT, 51), Error::BadParams);
+
+    let id = t.new_circle(3, PayoutMode::Bid);
+    let outsider = Address::generate(&t.env);
+    assert!(t.client.try_join(&id, &outsider).is_err()); // no funds for the collateral: transfer fails
+    t.join_all(id);
+    fails(t.client.try_contribute(&id, &outsider), Error::NotMember);
+    fails(t.client.try_bid(&id, &outsider, &10), Error::NotMember);
+    fails(t.client.try_bid(&id, &t.members[0], &(3 * AMOUNT + 1)), Error::BadParams); // more than the pot
+    fails(t.client.try_payout(&id), Error::TooEarly); // nobody has paid yet
+}
