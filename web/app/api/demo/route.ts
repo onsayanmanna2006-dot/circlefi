@@ -1,7 +1,7 @@
 // "Try demo": runs one round of a sample circle on Stellar testnet with seeded wallets, so a reviewer needs no wallet.
 // The secret keys stay on the server (DEMO_SECRETS); the browser only sends which step to run, one per request.
-import { Keypair } from "@stellar/stellar-sdk";
-import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
+import { Asset, Keypair, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { basicNodeSigner, type AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import { NextResponse } from "next/server";
 import { NETWORK } from "@/lib/config";
 import { Client } from "@/lib/contract/bindings";
@@ -10,10 +10,44 @@ import { reflectorQuote, usdcFor } from "@/lib/reflector";
 export const maxDuration = 60;
 
 const U = 10_000_000n; // tUSDC has 7 decimals
-// Four members, 10 USDC a round, 100 s rounds with bidding open for the first 40 s. Used to recognise demo circles.
-const DEMO = { amount: 10n * U, size: 4, period: 100n, bidWindow: 40n };
+// Four members, 10 USDC a round, 140 s rounds with bidding open for the first 75 s (slack for a slow testnet call). Used to recognise demo circles.
+const DEMO = { amount: 10n * U, size: 4, period: 140n, bidWindow: 75n };
 
+const TOKEN_ISSUER = "GCDDDFPIOKWAF56HAFFHVYGP4QJUKTPW75MFRAD63VBE72WP6ZZWNS2O"; // issuer of the demo tUSDC (public)
 const MODE_TAG = { fixed: "Fixed", random: "Random", bidding: "Bid" } as const;
+
+/**
+ * Random draw: the contract's PRNG picks a different winner when the transaction runs than when it was simulated,
+ * so the simulated footprint may miss the real winner's tUSDC trustline and the transaction traps on-chain.
+ * Declare every member's trustline up front (with a little extra resource budget).
+ */
+function coverEveryWinner(tx: AssembledTransaction<unknown>, members: string[]) {
+  const asset = new Asset("tUSDC", TOKEN_ISSUER);
+  const built = tx.built!;
+  const data = built.toEnvelope().v1().tx().ext().sorobanData();
+  const res = data.resources();
+  const fp = res.footprint();
+  const have = new Set(fp.readWrite().map((k) => k.toXDR("base64")));
+  const extra = members
+    .map((m) =>
+      xdr.LedgerKey.trustline(
+        new xdr.LedgerKeyTrustLine({ accountId: Keypair.fromPublicKey(m).xdrAccountId(), asset: asset.toTrustLineXDRObject() }),
+      ),
+    )
+    .filter((k) => !have.has(k.toXDR("base64")));
+  const upgraded = new Set(extra.map((k) => k.toXDR("base64")));
+  const sd = new SorobanDataBuilder(data)
+    .setFootprint(fp.readOnly().filter((k) => !upgraded.has(k.toXDR("base64"))), [...fp.readWrite(), ...extra])
+    .setResources(res.instructions(), res.diskReadBytes() + 2048, res.writeBytes() + 2048)
+    .setResourceFee(BigInt(data.resourceFee().toString()) + 2_000_000n)
+    .build();
+  // sign() re-applies the simulation's Soroban data, so replace that too or the widened footprint is dropped.
+  void tx.simulationData;
+  (tx as unknown as { simulationTransactionData: xdr.SorobanTransactionData }).simulationTransactionData = sd;
+  tx.built = TransactionBuilder.cloneFrom(built, { fee: String(Number(built.fee) + 2_000_000), networkPassphrase: NETWORK.passphrase })
+    .setSorobanData(sd)
+    .build();
+}
 
 const keys = () =>
   (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
@@ -64,7 +98,9 @@ export async function POST(req: Request) {
       const addr = kps.map((k) => k.publicKey());
       const locked = new Map<string, bigint>([...(c.locked as unknown as Iterable<[string, bigint]>)]); // a Map or an array of pairs
       const [r, reps] = await Promise.all([
-        reader.round_info({ id, round: 0 }).then((x) => x.result),
+        reader.round_info({ id, round: 0 }).then((x) => x.result).catch(() => {
+          throw new Error("This round has no result yet: the payout did not go through.");
+        }),
         Promise.all(addr.map((who) => reader.reputation({ who }).then((x) => x.result))),
       ]);
       return NextResponse.json({
@@ -88,7 +124,11 @@ export async function POST(req: Request) {
       : body.step === "payout" ? await client.payout({ id })
       : null;
     if (!tx) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+    if (body.step === "payout" && c.mode.tag === "Random") coverEveryWinner(tx, c.members);
     const sent = await tx.signAndSend();
+    // A submitted transaction can still fail on-chain: never report it as done.
+    const status = sent.getTransactionResponse?.status;
+    if (status && status !== "SUCCESS") throw new Error(`The transaction was rejected on-chain: ${sent.sendTransactionResponse?.hash}`);
     return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, quote: q, usdc: q ? Number(c.amount) / Number(U) : null });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

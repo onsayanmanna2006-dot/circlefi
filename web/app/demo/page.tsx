@@ -5,7 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useRef, useState } from "react";
 import { Check, Spinner } from "@/components/icons";
 import { Button, ErrorState, Segmented } from "@/components/ui";
+import { Boundary } from "@/components/boundary";
 import { contractUrl, NETWORK, txUrl } from "@/lib/config";
+import { describeSummary, NAMES, type Summary } from "@/lib/demo-summary";
 
 type DemoMode = "fixed" | "random" | "bidding";
 const MODES: { value: DemoMode; label: string; blurb: string }[] = [
@@ -14,13 +16,11 @@ const MODES: { value: DemoMode; label: string; blurb: string }[] = [
   { value: "bidding", label: "Bidding", blurb: "Members bid a discount to take the pot early, and the discount is shared with the rest of the circle." },
 ];
 
-const NAMES = ["Valentina", "Mehmet", "Priya", "Diego"];
-const ROUND_MS = 100_000; // matches the demo circle's 100 s round
+const ROUND_MS = 140_000; // matches the demo circle's 140 s round
 
 type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode };
 interface Row { label: string; note?: boolean; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
 interface Hist { percent: number; paid: number; missed: number }
-interface Summary { retained?: number; mode: string; winner: number; pot: string; discount: string; covered: string; missed: number[]; locked: string[]; reps: { paid: number; defaults: number }[] }
 
 /** The script for one run. Fixed and Random need no wait: everyone pays, so the payout is allowed at once. Bidding adds bids and Diego's skip. */
 const lockFor = (base: number, pct = 100) => Math.ceil((base * pct) / 100);
@@ -53,13 +53,27 @@ function rowsFor(mode: DemoMode, hist?: Hist[]): Omit<Row, "state">[] {
   ];
 }
 
-const usdc = (units: string) => (Number(units) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+// Contract errors that, on a retry, mean the first attempt actually went through: AlreadyJoined, NotActive, AlreadyPaid, TooEarly (round moved on), BidTooLow.
+const DONE_ON_RETRY = /Error\(Contract, #(4|5|7|9|14)\)/;
+
+/** One demo step. A call that hangs or drops (a flaky connection) is retried up to twice, so a lost response never stops the run. */
 async function post(body: Call): Promise<{ hash?: string; id?: number } & Record<string, unknown>> {
-  const res = await fetch("/api/demo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error ?? "The demo step failed.");
-  return json;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch("/api/demo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
+      const json = await res.json();
+      if (!res.ok) throw Object.assign(new Error(json.error ?? "The demo step failed."), { fromServer: true });
+      return json;
+    } catch (e) {
+      const fromServer = (e as { fromServer?: boolean }).fromServer;
+      if (fromServer) {
+        if (attempt > 0 && DONE_ON_RETRY.test((e as Error).message)) return {}; // the lost first attempt had already succeeded
+        throw e;
+      }
+      if (attempt >= 2) throw new Error("The connection to the demo server dropped. Press the button to run it again.");
+    }
+  }
 }
 
 export default function DemoPage() {
@@ -173,7 +187,7 @@ function Demo() {
       }
       const sum = (await post({ step: "summary", id })) as unknown as Summary;
       // Round one pays seat 1, whose full requirement is 30. A reduced locker has the difference withheld from the prize.
-      const w = sum.winner;
+      const w = sum.winner ?? 0;
       const lock = lockFor(mode === "fixed" ? [30, 20, 10, 0][w] : 30, hist?.[w]?.percent);
       sum.retained = Math.max(0, 30 - lock);
       setSummary(sum);
@@ -220,7 +234,7 @@ function Demo() {
         </a>
       </div>
       <p className="mt-3 text-sm text-paper-3">
-        {mode === "bidding" ? "Takes about 2.5 minutes, including a ~54s round countdown." : "Takes about a minute: everyone pays, so no countdown is needed."}
+        {mode === "bidding" ? "Takes about 3 minutes, including a ~100s round countdown." : "Takes about a minute: everyone pays, so no countdown is needed."}
       </p>
 
       {error && <div className="mt-6"><ErrorState message={error} onRetry={() => void run()} /></div>}
@@ -247,51 +261,42 @@ function Demo() {
       )}
 
       {summary && (
-        <motion.section
-          className="surface-hi mt-10 rounded-[28px] p-6 sm:p-8"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <h2 className="display text-3xl">What the contract did</h2>
-          <ul className="mt-5 space-y-3 text-paper-2">
-            {summary.mode === "Bid" ? (<>
-            <li>
-              The pot was full: <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>, including{" "}
-              <span className="tnum text-paper">{usdc(summary.covered)} USDC</span> taken from {summary.missed.map((m) => NAMES[m]).join(", ")}’s collateral.
-            </li>
-            <li>
-              {NAMES[summary.winner]} won with a <span className="tnum text-paper">{usdc(summary.discount)} USDC</span> discount and received{" "}
-              <span className="tnum text-paper">{usdc(String(BigInt(summary.pot) - BigInt(summary.discount) - BigInt(summary.retained ?? 0) * 10_000_000n))} USDC</span>; the other three got{" "}
-              <span className="tnum text-paper">{usdc(String(BigInt(summary.discount) / 3n))} USDC</span> each.
-            </li>
-            <li>
-              Diego’s collateral is now <span className="tnum text-paper">{usdc(summary.locked[3])} USDC</span> of the 30 he locked.
-            </li></>) : (
-            <li>
-              {NAMES[summary.winner]} {summary.mode === "Random" ? "was drawn by the contract and" : "held the next seat and"} received the pot of{" "}
-              <span className="tnum text-paper">{usdc(summary.pot)} USDC</span>.
-            </li>
-            )}
-            {!!summary.retained && (
-              <li>
-                <span className="tnum text-paper">{summary.retained} USDC</span> of {NAMES[summary.winner]}’s prize was held back and added to the collateral, because{" "}
-                {NAMES[summary.winner]} locked less upfront. It is returned at the end, and it means the circle stays covered even if {NAMES[summary.winner]} stops paying.
-              </li>
-            )}
-          </ul>
-          <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-6 sm:grid-cols-4">
-            {NAMES.map((n, i) => (
-              <div key={n}>
-                <dt className="text-sm text-paper-2">{n}</dt>
-                <dd className="tnum text-sm">{summary.reps[i].paid} paid on time</dd>
-                <dd className={`tnum text-sm ${summary.reps[i].defaults ? "text-coral" : "text-paper-3"}`}>{summary.reps[i].defaults} missed</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-4 text-xs text-paper-3">Credit history is read live from the contract and accumulates across demo runs, so counts (Diego’s missed payments included) keep growing. Circle #{circle} stays open on testnet.</p>
-        </motion.section>
+        <Boundary label="summary">
+          <SummaryPanel summary={summary} circle={circle} />
+        </Boundary>
       )}
     </div>
+  );
+}
+
+function SummaryPanel({ summary, circle }: { summary: Summary; circle: number | null }) {
+  const { lines, members } = describeSummary(summary);
+  return (
+    <motion.section
+      className="surface-hi mt-10 rounded-[28px] p-6 sm:p-8"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+    >
+      <h2 className="display text-3xl">What the contract did</h2>
+      <ul className="mt-5 space-y-3 text-paper-2">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-6 sm:grid-cols-4">
+        {members.map((m) => (
+          <div key={m.name}>
+            <dt className="text-sm text-paper-2">{m.name}</dt>
+            <dd className="tnum text-sm">{m.paid} paid on time</dd>
+            <dd className={`tnum text-sm ${m.missed ? "text-coral" : "text-paper-3"}`}>{m.missed} missed</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4 text-xs text-paper-3">
+        Credit history is read live from the contract and accumulates across demo runs, so counts (Diego’s missed payments included) keep growing.
+        {circle ? ` Circle #${circle} stays open on testnet.` : ""}
+      </p>
+    </motion.section>
   );
 }

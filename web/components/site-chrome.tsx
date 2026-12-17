@@ -148,7 +148,7 @@ export function Footer() {
         </p>
         <p className="flex flex-wrap gap-x-5 gap-y-2">
           <span>Stellar testnet</span>
-          {MOCK && <span>Demo data, no real funds</span>}
+          {path === "/demo" ? <span>Testnet only, no real funds</span> : MOCK && <span>Demo data, no real funds</span>}
           <a className="underline hover:text-paper" href={contractUrl(NETWORK.contractId)} target="_blank" rel="noreferrer">
             Contract {shortAddr(NETWORK.contractId)}
           </a>
@@ -164,7 +164,15 @@ export function Footer() {
 /** Thin banner on app pages so nobody mistakes the demo for real money. */
 export function DemoBanner() {
   const path = usePathname();
-  if (!MOCK || path === "/") return null;
+  if (path === "/") return null;
+  // /demo runs real testnet transactions even when the rest of the app shows demo data.
+  if (path === "/demo")
+    return (
+      <div className="border-b border-line bg-ink-2 text-center text-xs text-paper-2">
+        <p className="mx-auto max-w-6xl px-5 py-2">Stellar testnet: real transactions with test money. Nothing here uses real funds.</p>
+      </div>
+    );
+  if (!MOCK) return null;
   return (
     <div className="border-b border-line bg-ink-2 text-center text-xs text-paper-2">
       <p className="mx-auto max-w-6xl px-5 py-2">
