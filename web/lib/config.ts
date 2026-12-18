@@ -22,3 +22,13 @@ export const GITHUB = "https://github.com/onsayanmanna2006-dot/circlefi";
 /** Feature flags, OFF unless named in NEXT_PUBLIC_FEATURES (comma separated): "gold", "emergency". */
 const ON = (process.env.NEXT_PUBLIC_FEATURES ?? "").split(",").map((x) => x.trim());
 export const FEATURES = { gold: ON.includes("gold"), emergency: ON.includes("emergency") };
+
+/**
+ * Emergency payout by vote lives in a separate contract (circle_v3) so the live demo contract is never touched.
+ * Only used when the "emergency" feature is on. The payee is a public testnet account with a tUSDC trustline.
+ */
+export const EMERGENCY = {
+  contractId: process.env.NEXT_PUBLIC_EMERGENCY_CONTRACT_ID || "CA3IGTFSFZ3MIJYPEFVGUVUARTKFQCURBZV4J3RZURNI4ZC625PACRVJ",
+  payee: "GDHGXRUEEYPTS5FRUBR4NF245Y2GW2SGB6JIREVR66UVSG4CYRNDDKSU",
+  payeeName: "the clinic",
+};

@@ -137,6 +137,8 @@ pub struct Emergency {
     pub yes: Vec<Address>,
     pub no: Vec<Address>,
     pub status: EmStatus,
+    /// What the payee actually received (set at payout; at most `amount`).
+    pub paid: i128,
 }
 
 /// On-chain savings credit history.
@@ -502,6 +504,7 @@ impl CircleFi {
             c.locked.set(winner.clone(), have + keep);
             discount = 0;
             e.status = EmStatus::Paid;
+            e.paid = paid_out;
             save_em(&env, id, round, &e);
             env.events().publish((Symbol::new(&env, "em_paid"), id, round), (e.payee.clone(), paid_out, keep));
         } else {
@@ -652,6 +655,7 @@ impl CircleFi {
             yes: Vec::new(&env),
             no: Vec::new(&env),
             status: EmStatus::Open,
+            paid: 0,
         };
         save_em(&env, id, c.round, &e);
         let mut used = used;

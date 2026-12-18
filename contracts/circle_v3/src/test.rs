@@ -602,6 +602,7 @@ fn emergency_approved_pays_the_payee_never_the_requester() {
     let before = t.bal(0);
     assert_eq!(t.client.payout(&id), t.members[0]); // the requester's turn is consumed...
     assert_eq!(t.token.balance(&payee), 400); // ...but the whole pot goes to the payee
+    assert_eq!(t.em_at(id, 0).paid, 400);
     assert_eq!(t.bal(0), before); // nothing reaches the requester
     assert_eq!(t.em_at(id, 0).status, EmStatus::Paid);
     assert_eq!(t.client.get(&id).winners, vec![&t.env, t.members[0].clone()]);

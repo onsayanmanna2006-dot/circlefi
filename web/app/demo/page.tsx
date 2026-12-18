@@ -7,7 +7,7 @@ import { Check, Spinner } from "@/components/icons";
 import { Button, ErrorState, Segmented } from "@/components/ui";
 import { Boundary } from "@/components/boundary";
 import { contractUrl, FEATURES, NETWORK, txUrl } from "@/lib/config";
-import { describeSummary, NAMES, type Summary } from "@/lib/demo-summary";
+import { describeEmergency, describeSummary, NAMES, usdc, type EmergencySummary, type Summary } from "@/lib/demo-summary";
 
 type DemoMode = "fixed" | "random" | "bidding";
 const MODES: { value: DemoMode; label: string; blurb: string }[] = [
@@ -18,7 +18,7 @@ const MODES: { value: DemoMode; label: string; blurb: string }[] = [
 
 const ROUND_MS = 140_000; // matches the demo circle's 140 s round
 
-type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode };
+type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode; em?: boolean; yes?: boolean };
 interface Row { label: string; note?: boolean; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
 interface Hist { percent: number; paid: number; missed: number }
 
@@ -83,6 +83,11 @@ export default function DemoPage() {
       {SAMPLES.filter((x) => x.code !== "XAU" || FEATURES.gold).map((x) => (
         <LocalSample key={x.code} sample={x} />
       ))}
+      {FEATURES.emergency && (
+        <Boundary label="emergency payout">
+          <EmergencyDemo />
+        </Boundary>
+      )}
     </Suspense>
   );
 }
@@ -307,5 +312,59 @@ function SummaryPanel({ summary, circle }: { summary: Summary; circle: number | 
         {circle ? ` Circle #${circle} stays open on testnet.` : ""}
       </p>
     </motion.section>
+  );
+}
+
+/** Scripted emergency payout: Valentina asks for the pot for a clinic bill, the others vote, the contract pays the clinic. */
+function EmergencyDemo() {
+  const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
+  const [out, setOut] = useState<{ emergency?: EmergencySummary; locked?: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    setBusy(true); setErr(null); setOut(null); setSteps([]);
+    const add = (label: string, hash?: string) => setSteps((s) => [...s, { label, hash }]);
+    try {
+      const made = await post({ step: "create", em: true });
+      add("Create a Fixed-order circle: 4 members, 10 USDC a round", made.hash);
+      const id = made.id!;
+      for (let i = 0; i < 4; i++) add(`${NAMES[i]} joins and locks collateral`, (await post({ step: "join", id, who: i, em: true })).hash);
+      const open = await post({ step: "em_open", id, em: true });
+      add(`Valentina asks for ${usdc(String(open.ask))} USDC to go to the clinic, never to her. The contract checks that her collateral still covers the circle`, open.hash);
+      add("Diego votes no", (await post({ step: "em_vote", id, who: 3, yes: false, em: true })).hash);
+      add("Mehmet votes yes", (await post({ step: "em_vote", id, who: 1, yes: true, em: true })).hash);
+      add("Priya votes yes: more than half of the other three, so it passes", (await post({ step: "em_vote", id, who: 2, yes: true, em: true })).hash);
+      for (let i = 0; i < 4; i++) add(`${NAMES[i]} pays 10 USDC`, (await post({ step: "pay", id, who: i, em: true })).hash);
+      add("Payout: the pot goes to the clinic instead of the normal receiver", (await post({ step: "payout", id, em: true })).hash);
+      const sum = (await post({ step: "summary", id, em: true })) as unknown as { emergency?: EmergencySummary; locked?: string[] };
+      setOut(sum);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-3xl px-5 pb-16 pt-12 sm:px-8">
+      <h2 className="display text-3xl">Emergency payout by vote</h2>
+      <p className="mt-3 max-w-xl text-paper-2">
+        A member can ask the circle for the pot early, for a named payee only (a clinic, a school, a vendor), never for themselves. The other members vote; more than half must say yes. The contract refuses any request that would leave the circle uncovered if the member then stopped paying. Payment goes straight from the contract to the payee; a Trustless Work escrow is on the roadmap.
+      </p>
+      <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the emergency payout"}</Button></div>
+      {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}
+      <ol className="mt-6 space-y-2 text-sm">
+        {steps.map((s, i) => (
+          <li key={i} className="flex gap-3"><span className="flex-1">{s.label}</span>
+            {s.hash && <a className="shrink-0 text-xs text-verdigris hover:underline" href={txUrl(s.hash)} target="_blank" rel="noreferrer">View on Stellar Expert (testnet)</a>}
+          </li>
+        ))}
+      </ol>
+      {out && (
+        <div className="surface-hi mt-6 space-y-2 rounded-2xl p-5 text-sm text-paper-2">
+          <h3 className="display text-xl text-paper">What the contract did</h3>
+          {describeEmergency(out.emergency, out.locked).map((l, i) => <p key={i}>{l}</p>)}
+        </div>
+      )}
+    </div>
   );
 }

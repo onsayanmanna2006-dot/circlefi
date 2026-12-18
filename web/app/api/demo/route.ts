@@ -3,7 +3,7 @@
 import { Asset, Keypair, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { basicNodeSigner, type AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import { NextResponse } from "next/server";
-import { FEATURES, NETWORK } from "@/lib/config";
+import { EMERGENCY, FEATURES, NETWORK } from "@/lib/config";
 import { Client } from "@/lib/contract/bindings";
 import { reflectorQuote, usdcStroops } from "@/lib/reflector";
 
@@ -52,10 +52,12 @@ function coverEveryWinner(tx: AssembledTransaction<unknown>, members: string[]) 
 const keys = () =>
   (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
 
-type Step =
+type Step = { em?: boolean } & (
+  | { step: "em_open"; id: number }
+  | { step: "em_vote"; id: number; who: number; yes: boolean }
   | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS" | "XAU"; amount: number } }
   | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number; quote?: "MXN" | "ARS" | "XAU" }
-  | { step: "payout" | "summary"; id: number };
+  | { step: "payout" | "summary"; id: number });
 
 export async function POST(req: Request) {
   const kps = keys();
@@ -63,9 +65,12 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as Step | null;
   if (!body) return NextResponse.json({ error: "Bad request." }, { status: 400 });
 
+  // Emergency runs use the separate v3 contract, and only while the feature is on.
+  const em = body.em === true;
+  if (em && !FEATURES.emergency) return NextResponse.json({ error: "Emergency payouts are not enabled." }, { status: 400 });
   const as = (kp: Keypair) =>
     new Client({
-      contractId: NETWORK.contractId,
+      contractId: em ? EMERGENCY.contractId : NETWORK.contractId,
       networkPassphrase: NETWORK.passphrase,
       rpcUrl: NETWORK.rpcUrl,
       publicKey: kp.publicKey(),
@@ -82,7 +87,7 @@ export async function POST(req: Request) {
       const usdc = stroops ? Number(stroops) / 1e7 : null;
       const tx = await c.create({
         creator: kps[0].publicKey(), token: NETWORK.tokenId, amount: stroops ?? DEMO.amount, size: DEMO.size,
-        period: DEMO.period, mode: { tag: MODE_TAG[body.mode ?? "bidding"] ?? "Bid", values: undefined }, bid_window: DEMO.bidWindow,
+        period: DEMO.period, mode: { tag: em ? "Fixed" : MODE_TAG[body.mode ?? "bidding"] ?? "Bid", values: undefined }, bid_window: DEMO.bidWindow,
       });
       const sent = await tx.signAndSend();
       return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, id: Number(sent.result), usdc, quote: q });
@@ -105,12 +110,36 @@ export async function POST(req: Request) {
         }),
         Promise.all(addr.map((who) => reader.reputation({ who }).then((x) => x.result))),
       ]);
+      const e = em ? await reader.emergency({ id, round: 0 }).then((x) => x.result).catch(() => undefined) : undefined;
       return NextResponse.json({
+        emergency: e && {
+          requester: addr.indexOf(e.requester), status: e.status.tag, ask: String(e.amount), paid: String(e.paid), reason: e.reason,
+          yes: e.yes.map((a) => addr.indexOf(a)), no: e.no.map((a) => addr.indexOf(a)), payee: e.payee === EMERGENCY.payee ? EMERGENCY.payeeName : "a named payee",
+        },
         mode: c.mode.tag, winner: addr.indexOf(r.winner), pot: String(r.pot), discount: String(r.discount), covered: String(r.covered),
         missed: r.defaulted.map((a) => addr.indexOf(a)),
         locked: addr.map((a) => String(locked.get(a) ?? 0n)),
         reps: reps.map((x) => ({ paid: x.rounds_paid_on_time, defaults: x.defaults })),
       });
+    }
+
+    if (body.step === "em_open") {
+      // Valentina (seat 1) asks for the pot for a clinic bill. She asks for the most the safety rule allows:
+      // the pot minus whatever her reduced collateral still has to be topped up with.
+      const need = (c.amount * BigInt(c.size - 1)); // collateral for seat 1 at 100%
+      const have = new Map<string, bigint>([...(c.locked as unknown as Iterable<[string, bigint]>)]).get(kps[0].publicKey()) ?? 0n;
+      const pot = c.amount * BigInt(c.size);
+      const ask = pot - (need > have ? need - have : 0n);
+      const tx = await as(kps[0]).open_emergency({ id, requester: kps[0].publicKey(), payee: EMERGENCY.payee, amount: ask, reason: "Clinic bill: surgery deposit", window: 100n });
+      const sent = await tx.signAndSend();
+      return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, ask: String(ask) });
+    }
+    if (body.step === "em_vote") {
+      const kp = kps[body.who];
+      if (!kp || body.who === 0) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+      const tx = await as(kp).vote_emergency({ id, voter: kp.publicKey(), yes: body.yes === true });
+      const sent = await tx.signAndSend();
+      return NextResponse.json({ hash: sent.sendTransactionResponse?.hash });
     }
 
     // Pay-time quote (local-currency circles): read the price first; a missing or stale price throws and nothing is paid.

@@ -23,3 +23,22 @@ test("bidding keeps its numbers: pot 40, discount 12, 15 held back", () => {
   assert.match(r.lines[2], /Diego’s collateral is now 20 USDC/);
   assert.match(r.lines[3], /15 USDC of Priya’s prize was held back/);
 });
+
+import { describeEmergency } from "./demo-summary.ts";
+
+test("emergency summary: paid, with the held-back remainder", () => {
+  const lines = describeEmergency(
+    { requester: 0, status: "Paid", ask: "250000000", paid: "250000000", reason: "Clinic bill", yes: [1, 2], no: [3], payee: "the clinic" },
+    ["300000000", "0", "0", "0"],
+  ).join(" ");
+  assert.match(lines, /Valentina asked/);
+  assert.match(lines, /Voted yes: Mehmet, Priya\. Voted no: Diego/);
+  assert.match(lines, /the clinic received 25 USDC/);
+  assert.match(lines, /30 USDC locked/);
+});
+
+test("emergency summary never throws on missing fields", () => {
+  assert.doesNotThrow(() => describeEmergency(undefined));
+  assert.doesNotThrow(() => describeEmergency({}));
+  assert.match(describeEmergency({ status: "Rejected" }).join(" "), /No money moved/);
+});
