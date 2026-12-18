@@ -49,9 +49,26 @@ In countries with inflation a circle fixed in dollars loses its meaning for memb
 
 What is and is not on-chain: the USDC amount is fixed when the circle is created. There is **no on-chain price check** and the contract does not re-price later rounds; that is on the Roadmap. The pay step shows today's local value of the fixed USDC amount.
 
+### Gold-day circles (altın günü)
+
+Reflector's **testnet** FX oracle also carries gold (`XAU`, priced per troy ounce), so a circle can be fixed in grams of gold: for example 0.1 g a round. The gram price is the ounce price divided by 31.1035; the amount in USDC is that price times the grams, **rounded up to the next stroop (1e-7 USDC)** so the payer never underpays. That rule lives in one file (`web/lib/price-math.ts`) used by `/create`, the pay step and the demo server, and has its own tests (exact values, the real testnet price, round-up, stale or missing price blocked). Same limits as the peso circles: the USDC amount is fixed on-chain at creation, there is no on-chain price check, and later rounds are not re-priced. Gold is behind the feature flag `NEXT_PUBLIC_FEATURES=gold` and is off in production until switched on.
+
+### Emergency payout by group vote (`circle_v3`)
+
+A member can ask the circle to send the current pot (or part of it) early for an emergency, to a **named payee** such as a clinic, a school or a vendor, never to themselves. Rules, all enforced and tested in the contract:
+
+- The requester has not yet received the pot and never missed a payment. One request per member per circle, one request per round, not once everyone has paid and the payout is due.
+- Amount at most the full pot; a reason of up to 140 characters; the payee is not the requester and not the contract; the voting window is at most one round.
+- Each member votes once; the requester cannot vote. It passes when **more than half of the other members** vote yes and is rejected as soon as it cannot reach that. An undecided request lapses when its window ends or the round does, and no money moves.
+- If approved, the next `payout` sends the pot to the payee instead of the normal receiver. The requester's turn is used up.
+
+**Safety invariant.** After an emergency payout the circle stays fully covered even if the requester stops paying. At open time the request is refused (`NotCovered`) unless the amount plus the collateral the requester still has to top up fits inside the pot. At payout time the part of the pot not sent to the payee is added to the requester's locked collateral (returned at the end), and the payee amount shrinks if the requester's collateral was spent in the meantime. Two tests fail if either half is removed.
+
+Payment goes **directly from the contract to the payee**. A Trustless Work escrow (the payee releases against proof, such as an invoice) is **not built**: it needs a Trustless Work API key and was left on the Roadmap rather than faked. Behind the flag `NEXT_PUBLIC_FEATURES=emergency`; the demo uses a separate contract so the live one is untouched.
+
 ## Tools used
 
-Soroban (Rust contracts, 36 unit tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used.
+Soroban (Rust contracts, 68 unit tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
 
 ## Run it
 
@@ -76,6 +93,7 @@ CI (GitHub Actions) runs `cargo test`, the type check and `next build` on every 
 | | |
 |---|---|
 | **Current contract** (`circle_v2`: reputation collateral, used by `/demo`) | `CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ` |
+| **Emergency payout contract** (`circle_v3`, used only by the flagged emergency demo; history counts from `circle_v2`) | `CA3IGTFSFZ3MIJYPEFVGUVUARTKFQCURBZV4J3RZURNI4ZC625PACRVJ` |
 | **Original deployment** (bidding demo, 11 successful transactions, unchanged) | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
 | tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
 | Reflector FX oracle (testnet) | `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` |
@@ -99,10 +117,14 @@ Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bi
 
 - **Real:** the contracts, every transaction on `/demo` (each row links to Stellar Expert), the on-chain credit history, the Reflector price reads.
 - **Simulated / not real money:** it is **testnet only**. tUSDC is a test asset with no value. The four `/demo` wallets are held by the server so a reviewer needs no wallet, and their credit history accumulates across demo runs (Diego's missed count keeps growing). The home page and `/circles` use demo data unless `NEXT_PUBLIC_MOCK=false`. Local-currency amounts are quotes; nothing is paid in pesos.
-- **Not built:** passkey sign-in, Trustless Work, on-chain price validation, mainnet.
+- **Gold and peso amounts** are Reflector quotes turned into a fixed USDC amount at creation; nothing is paid in gold or pesos. The "clinic" in the emergency demo is a testnet account made for the demo.
+- **Emergency votes** are real transactions, but the four voters are the server-held demo wallets, so the vote is scripted, not independent people.
+- **Not built:** passkey sign-in, Trustless Work escrow, on-chain price validation, mainnet.
 
 ## Roadmap
 
+- Trustless Work escrow for emergency payouts: the payee is paid into an escrow that releases against an invoice or a milestone, instead of directly.
+- Emergency payout in the original deployment's UI for real wallets (today it is a contract and a scripted demo; there is no vote screen on the circle page yet).
 - On-chain price validation: check the Reflector price inside `contribute` (about 1% tolerance) and re-price rounds, which needs per-round amounts and a collateral buffer for price moves.
 - Store the denomination on-chain instead of in the share link.
 - Passkey sign-in (Passkey Kit) beside Freighter.
