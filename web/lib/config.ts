@@ -19,9 +19,9 @@ export const contractUrl = (id: string) => `${EXPLORER}/contract/${id}`;
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://circlefi-app.vercel.app";
 export const GITHUB = "https://github.com/onsayanmanna2006-dot/circlefi";
 
-/** Feature flags, OFF unless named in NEXT_PUBLIC_FEATURES (comma separated): "gold", "emergency". */
+/** Feature flags, OFF unless named in NEXT_PUBLIC_FEATURES (comma separated): "gold", "emergency", "escrow" (escrow also needs the server-side Trustless Work key). */
 const ON = (process.env.NEXT_PUBLIC_FEATURES ?? "").split(",").map((x) => x.trim());
-export const FEATURES = { gold: ON.includes("gold"), emergency: ON.includes("emergency") };
+export const FEATURES = { gold: ON.includes("gold"), emergency: ON.includes("emergency"), escrow: ON.includes("escrow") };
 
 /**
  * Emergency payout by vote lives in a separate contract (circle_v3) so the live demo contract is never touched.

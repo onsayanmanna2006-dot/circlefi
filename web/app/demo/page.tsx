@@ -18,7 +18,7 @@ const MODES: { value: DemoMode; label: string; blurb: string }[] = [
 
 const ROUND_MS = 140_000; // matches the demo circle's 140 s round
 
-type Call = { step: string; id?: number; who?: number; discount?: number; mode?: DemoMode; em?: boolean; yes?: boolean };
+type Call = { step: string; contractId?: string; id?: number; who?: number; discount?: number; mode?: DemoMode; em?: boolean; yes?: boolean };
 interface Row { label: string; note?: boolean; call?: (id: number) => Call; hash?: string; state: "todo" | "run" | "done" }
 interface Hist { percent: number; paid: number; missed: number }
 
@@ -86,6 +86,11 @@ export default function DemoPage() {
       {FEATURES.emergency && (
         <Boundary label="emergency payout">
           <EmergencyDemo />
+        </Boundary>
+      )}
+      {FEATURES.emergency && FEATURES.escrow && (
+        <Boundary label="escrow">
+          <EscrowDemo />
         </Boundary>
       )}
     </Suspense>
@@ -348,7 +353,7 @@ function EmergencyDemo() {
     <div className="mx-auto max-w-3xl px-5 pb-16 pt-12 sm:px-8">
       <h2 className="display text-3xl">Emergency payout by vote</h2>
       <p className="mt-3 max-w-xl text-paper-2">
-        A member can ask the circle for the pot early, for a named payee only (a clinic, a school, a vendor), never for themselves. The other members vote; more than half must say yes. The contract refuses any request that would leave the circle uncovered if the member then stopped paying. Payment goes straight from the contract to the payee; a Trustless Work escrow is on the roadmap.
+        A member can ask the circle for the pot early, for a named payee only (a clinic, a school, a vendor), never for themselves. The other members vote; more than half must say yes. The contract refuses any request that would leave the circle uncovered if the member then stopped paying. Payment goes straight from the contract to the payee. The escrow below is a separate, real Trustless Work escrow on testnet.
       </p>
       <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the emergency payout"}</Button></div>
       {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}
@@ -364,6 +369,59 @@ function EmergencyDemo() {
           <h3 className="display text-xl text-paper">What the contract did</h3>
           {describeEmergency(out.emergency, out.locked, out.pot).map((l, i) => <p key={i}>{l}</p>)}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A real Trustless Work escrow on testnet: the clinic is paid only after it marks the invoice done and the approver releases.
+ * It is a separate step: the escrow only accepts standard testnet USDC, not the circle's tUSDC, so it is NOT funded from the circle's pot.
+ */
+function EscrowDemo() {
+  const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
+  const [contractId, setContractId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    setBusy(true); setErr(null); setDone(false); setContractId(null); setSteps([]);
+    const add = (label: string, hash?: string) => setSteps((s) => [...s, { label, hash }]);
+    try {
+      const made = await post({ step: "es_deploy", em: true });
+      const id = String(made.contractId);
+      setContractId(id);
+      add("Create the escrow: the clinic is the receiver, one milestone, “invoice from the clinic”", made.hash);
+      add("Fund it with 1 test USDC from the circle’s side", (await post({ step: "es_fund", contractId: id, em: true })).hash);
+      add("The clinic marks the invoice as done and attaches its reference", (await post({ step: "es_done", contractId: id, em: true })).hash);
+      add("The approver approves the milestone", (await post({ step: "es_approve", contractId: id, em: true })).hash);
+      add("Release: the escrow pays the clinic (minus the escrow service’s 0.3% fee)", (await post({ step: "es_release", contractId: id, em: true })).hash);
+      setDone(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mx-auto max-w-3xl px-5 pb-16 pt-4 sm:px-8">
+      <h2 className="display text-3xl">Pay the clinic through an escrow</h2>
+      <p className="mt-3 max-w-xl text-paper-2">
+        A real Trustless Work escrow on Stellar testnet: the money is held until the clinic says the work is done and the approver releases it. Honest limit: the escrow only accepts standard testnet USDC, and the circle above runs on a different test coin (tUSDC), so this escrow is funded separately and is not paid out of the circle’s pot. In this demo the approver and the clinic are server-held test accounts.
+      </p>
+      <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the escrow payout"}</Button></div>
+      {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}
+      <ol className="mt-6 space-y-2 text-sm">
+        {steps.map((s, i) => (
+          <li key={i} className="flex gap-3"><span className="flex-1">{s.label}</span>
+            {s.hash && <a className="shrink-0 text-xs text-verdigris hover:underline" href={txUrl(s.hash)} target="_blank" rel="noreferrer">View on Stellar Expert (testnet)</a>}
+          </li>
+        ))}
+      </ol>
+      {done && contractId && (
+        <p className="mt-4 text-sm text-paper-2">
+          Done. The escrow contract: <a className="text-verdigris hover:underline" href={contractUrl(contractId)} target="_blank" rel="noreferrer">{contractId.slice(0, 8)}…{contractId.slice(-6)}</a>
+        </p>
       )}
     </div>
   );

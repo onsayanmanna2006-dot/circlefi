@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { EMERGENCY, FEATURES, NETWORK } from "@/lib/config";
 import { Client } from "@/lib/contract/bindings";
 import { reflectorQuote, usdcStroops } from "@/lib/reflector";
+import * as escrow from "@/lib/trustless";
 
 export const maxDuration = 60;
 
@@ -53,6 +54,8 @@ const keys = () =>
   (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
 
 type Step = { em?: boolean } & (
+  | { step: "es_deploy" }
+  | { step: "es_fund" | "es_done" | "es_approve" | "es_release"; contractId: string }
   | { step: "em_open"; id: number }
   | { step: "em_vote"; id: number; who: number; yes: boolean }
   | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS" | "XAU"; amount: number } }
@@ -78,6 +81,27 @@ export async function POST(req: Request) {
     });
 
   try {
+    // Escrow add-on (Trustless Work). Not tied to a circle: the amount is fixed here, never taken from the browser.
+    if (body.step.startsWith("es_")) {
+      if (!em || !escrow.escrowEnabled()) return NextResponse.json({ error: "Escrow is not enabled." }, { status: 400 });
+      const clinic = process.env.DEMO_CLINIC_SECRET;
+      if (!clinic) return NextResponse.json({ error: "Escrow is not configured on this server." }, { status: 503 });
+      const parties = { funder: kps[0], provider: Keypair.fromSecret(clinic.trim()) };
+      const ESCROW_USDC = 1;
+      if (body.step === "es_deploy") {
+        const r = await escrow.deployEscrow(parties, ESCROW_USDC, "Clinic bill: surgery deposit", "Invoice from the clinic");
+        return NextResponse.json({ contractId: r.contractId, hash: r.hash, usdc: ESCROW_USDC });
+      }
+      const contractId = "contractId" in body ? body.contractId : "";
+      if (!/^C[A-Z2-7]{55}$/.test(contractId)) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+      const r =
+        body.step === "es_fund" ? await escrow.fundEscrow(parties, contractId, ESCROW_USDC)
+        : body.step === "es_done" ? await escrow.markDone(parties, contractId, "Invoice 0001, surgery deposit")
+        : body.step === "es_approve" ? await escrow.approve(parties, contractId)
+        : await escrow.release(parties, contractId);
+      return NextResponse.json({ hash: r.hash });
+    }
+
     if (body.step === "create") {
       const c = as(kps[0]);
       // Local-currency sample: the server reads the Reflector price itself, so the client cannot choose the amount.
@@ -94,6 +118,7 @@ export async function POST(req: Request) {
     }
 
     // Every other step must target a circle shaped like the demo and belonging to the demo wallets.
+    if (!("id" in body)) return NextResponse.json({ error: "Bad request." }, { status: 400 });
     const { id } = body;
     const reader = as(kps[0]);
     const c = (await reader.get({ id })).result;
