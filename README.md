@@ -70,7 +70,7 @@ Payment goes **directly from the contract to the payee**. The circle's pot is **
 
 ## Tools used
 
-Soroban (Rust contracts, 68 unit tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
+Soroban (Rust contracts, 103 unit tests, including negative authorization tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
 
 ## Run it
 

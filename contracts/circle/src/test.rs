@@ -439,3 +439,7 @@ fn rejects_bad_amounts_and_outsiders() {
     fails(t.client.try_bid(&id, &t.members[0], &(3 * AMOUNT + 1)), Error::BadParams); // more than the pot
     fails(t.client.try_payout(&id), Error::TooEarly); // nobody has paid yet
 }
+
+mod auth_core {
+    include!("../../common/auth_core.rs");
+}

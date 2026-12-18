@@ -559,3 +559,7 @@ fn reduced_member_who_defaults_after_winning_cannot_leave_others_short() {
     }
     assert_eq!(t.token.balance(&t.client.address), 0);
 }
+
+mod auth_core {
+    include!("../../common/auth_core.rs");
+}

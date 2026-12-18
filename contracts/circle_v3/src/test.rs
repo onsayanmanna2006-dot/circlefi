@@ -816,3 +816,8 @@ fn requester_who_stops_paying_after_approval_still_leaves_the_circle_covered() {
         assert_eq!(t.client.round_info(&id, &r).pot, 400);
     }
 }
+
+mod auth_core {
+    include!("../../common/auth_core.rs");
+    include!("../../common/auth_emergency.rs");
+}
