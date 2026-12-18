@@ -397,7 +397,7 @@ function EscrowDemo() {
       const id = String(made.contractId);
       setContractId(id);
       add("Create the escrow: the clinic is the receiver, one milestone, “invoice from the clinic”", made.hash);
-      add("Fund it with 1 test USDC from the circle’s side", (await post({ step: "es_fund", contractId: id, em: true })).hash);
+      add("Fund it with 1 test USDC from a demo wallet (not the circle’s pot)", (await post({ step: "es_fund", contractId: id, em: true })).hash);
       add("The clinic marks the invoice as done and attaches its reference", (await post({ step: "es_done", contractId: id, em: true })).hash);
       add("The approver approves the milestone", (await post({ step: "es_approve", contractId: id, em: true })).hash);
       add("Release: the escrow pays the clinic (minus the escrow service’s 0.3% fee)", (await post({ step: "es_release", contractId: id, em: true })).hash);
