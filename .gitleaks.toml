@@ -1,0 +1,20 @@
+# gitleaks config. Keeps the default rules, adds a Stellar secret-key rule, and allows only what is known to be public.
+title = "CircleFi"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "stellar-secret-key"
+description = "Stellar secret seed (starts with S, 56 characters)"
+regex = '''(^|[^A-Za-z0-9])S[A-Z2-7]{55}([^A-Za-z0-9]|$)'''
+tags = ["stellar", "secret"]
+
+[allowlist]
+description = "Public testnet addresses (accounts G..., contracts C...) and one unit-test fixture with a fake key"
+regexes = [
+  '''(^|[^A-Za-z0-9])[GC][A-Z2-7]{55}([^A-Za-z0-9]|$)''',
+]
+paths = [
+  '''web/lib/guard\.test\.ts''',
+]

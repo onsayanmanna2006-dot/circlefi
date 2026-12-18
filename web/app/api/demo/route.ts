@@ -204,7 +204,10 @@ async function handle(body: Step, kps: Keypair[]): Promise<Response> {
 }
 
 /** Public addresses of the demo members, so the page can show them and read their credit history. */
-export async function GET() {
+export async function GET(req: Request) {
+  // Public read, but it queries the RPC for every member, so it shares the per-IP request cap.
+  const v = guard.check(clientIp(req), false);
+  if (!v.ok) return fail(BUSY_MESSAGE, 429, { "retry-after": String(v.retryAfterSec) });
   const kps = demoKeypairs();
   const members = kps.map((k) => k.publicKey());
   if (kps.length < 4) return NextResponse.json({ members });

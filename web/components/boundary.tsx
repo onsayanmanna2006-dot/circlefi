@@ -9,7 +9,7 @@ export class Boundary extends Component<{ children: ReactNode; label: string }, 
     return { failed: true };
   }
   componentDidCatch(e: unknown) {
-    console.error("Boundary:", this.props.label, e);
+    console.error("Boundary:", this.props.label, e instanceof Error ? e.message : "unknown error");
   }
   render() {
     return this.state.failed ? (
