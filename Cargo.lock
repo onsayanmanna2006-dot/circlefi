@@ -316,6 +316,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "circle_v3"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
