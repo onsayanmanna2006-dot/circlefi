@@ -6,7 +6,7 @@ import { Suspense, useRef, useState } from "react";
 import { Check, Spinner } from "@/components/icons";
 import { Button, ErrorState, Segmented } from "@/components/ui";
 import { Boundary } from "@/components/boundary";
-import { contractUrl, NETWORK, txUrl } from "@/lib/config";
+import { contractUrl, FEATURES, NETWORK, txUrl } from "@/lib/config";
 import { describeSummary, NAMES, type Summary } from "@/lib/demo-summary";
 
 type DemoMode = "fixed" | "random" | "bidding";
@@ -80,30 +80,41 @@ export default function DemoPage() {
   return (
     <Suspense fallback={null}>
       <Demo />
-      <LocalSample />
+      {SAMPLES.filter((x) => x.code !== "XAU" || FEATURES.gold).map((x) => (
+        <LocalSample key={x.code} sample={x} />
+      ))}
     </Suspense>
   );
 }
 
-interface Quote { code: string; perUsd: number; at: number }
-/** A circle sized in Mexican pesos: price read from Reflector, USDC amount derived, one member pays with the quote shown. */
-function LocalSample() {
+interface Quote { code: string; perUsd: number; at: number; price: string; decimals: number }
+type Sample = { code: "MXN" | "XAU"; amount: number; title: string; blurb: string; button: string; unit: string };
+const SAMPLES: Sample[] = [
+  { code: "MXN", amount: 200, title: "Local-currency circle (MXN)", unit: "MXN", button: "Run the MXN sample",
+    blurb: "A tanda sized in pesos. Reflector’s oracle gives the peso price, the contract holds USDC. TRY and INR are on Reflector’s mainnet feed only, so the testnet demo uses MXN." },
+  { code: "XAU", amount: 0.1, title: "Gold-day circle (grams of gold)", unit: "g of gold", button: "Run the gold-day sample",
+    blurb: "The Turkish altın günü: every round is worth 0.1 g of gold, paid in USDC at Reflector’s gold price. Reflector prices an ounce, so the gram price is that divided by 31.1035. The USDC amount is fixed on-chain when the circle is created." },
+];
+
+/** A circle sized in pesos or grams of gold: price read from Reflector, USDC amount derived, one member pays with the quote shown. */
+function LocalSample({ sample }: { sample: Sample }) {
   const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
-  const [out, setOut] = useState<{ quote: Quote; usdc: number; local: number } | null>(null);
+  const [out, setOut] = useState<{ quote: Quote; usdc: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const LOCAL = 200;
+  const gold = sample.code === "XAU";
+  const rate = (q: Quote) => (gold ? `1 g = ${(Number(q.price) / 10 ** q.decimals / 31.1035).toFixed(2)} USDC (1 oz = ${(Number(q.price) / 10 ** q.decimals).toFixed(2)})` : `1 USDC = ${q.perUsd.toFixed(2)} MXN`);
   async function go() {
     setBusy(true); setErr(null); setOut(null); setSteps([]);
     const add = (label: string, hash?: string) => setSteps((s) => [...s, { label, hash }]);
     try {
-      const made = await post({ step: "create", mode: "fixed", local: { code: "MXN", amount: LOCAL } } as Call & { local: unknown });
-      const q = (made as unknown as { quote: Quote }).quote;
-      add(`Create a circle of ${LOCAL} MXN a round. Reflector price: 1 USDC = ${q.perUsd.toFixed(2)} MXN, so ${(made as unknown as { usdc: number }).usdc} USDC`, made.hash);
+      const made = await post({ step: "create", mode: "fixed", local: { code: sample.code, amount: sample.amount } } as Call & { local: unknown });
+      const m = made as unknown as { quote: Quote; usdc: number };
+      add(`Create a circle of ${sample.amount} ${sample.unit} a round. Reflector price: ${rate(m.quote)}, so ${m.usdc} USDC`, made.hash);
       for (let i = 0; i < 4; i++) add(`${NAMES[i]} joins`, (await post({ step: "join", id: made.id, who: i })).hash);
-      const paid = (await post({ step: "pay", id: made.id, who: 0, quote: "MXN" } as Call & { quote: string })) as unknown as { hash: string; quote: Quote; usdc: number };
+      const paid = (await post({ step: "pay", id: made.id, who: 0, quote: sample.code } as Call & { quote: string })) as unknown as { hash: string; quote: Quote; usdc: number };
       add("Valentina pays; the price is re-read first and a stale one would block this", paid.hash);
-      setOut({ quote: paid.quote, usdc: paid.usdc, local: paid.usdc * paid.quote.perUsd });
+      setOut({ quote: paid.quote, usdc: paid.usdc });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -112,11 +123,9 @@ function LocalSample() {
   }
   return (
     <div className="mx-auto max-w-3xl px-5 pb-16 pt-12 sm:px-8">
-      <h2 className="display text-3xl">Local-currency circle (MXN)</h2>
-      <p className="mt-3 max-w-xl text-paper-2">
-        A tanda sized in pesos. Reflector’s oracle gives the peso price, the contract holds USDC. TRY and INR are on Reflector’s mainnet feed only, so the testnet demo uses MXN.
-      </p>
-      <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the MXN sample"}</Button></div>
+      <h2 className="display text-3xl">{sample.title}</h2>
+      <p className="mt-3 max-w-xl text-paper-2">{sample.blurb}</p>
+      <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : sample.button}</Button></div>
       {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}
       <ol className="mt-6 space-y-2 text-sm">
         {steps.map((s, i) => (
@@ -127,8 +136,8 @@ function LocalSample() {
       </ol>
       {out && (
         <p className="surface-hi mt-6 rounded-2xl p-5 text-sm text-paper-2">
-          Paid <span className="tnum text-paper">{out.usdc} USDC</span> ≈ <span className="tnum text-paper">{out.local.toFixed(2)} MXN</span> at 1 USDC = {out.quote.perUsd.toFixed(2)} MXN.
-          Price from Reflector (testnet FX oracle), updated {new Date(out.quote.at * 1000).toLocaleTimeString()}. The USDC amount is fixed on-chain when the circle is created; re-pricing later rounds on-chain is on the roadmap.
+          Paid <span className="tnum text-paper">{out.usdc} USDC</span> ≈ <span className="tnum text-paper">{gold ? `${(out.usdc / (Number(out.quote.price) / 10 ** out.quote.decimals / 31.1035)).toFixed(3)} g of gold` : `${(out.usdc * out.quote.perUsd).toFixed(2)} MXN`}</span> at {rate(out.quote)}.
+          Price from Reflector (testnet FX oracle), updated {new Date(out.quote.at * 1000).toLocaleTimeString()}. The USDC amount is fixed on-chain when the circle is created, rounded up to the next stroop; re-pricing later rounds on-chain is on the roadmap.
         </p>
       )}
     </div>

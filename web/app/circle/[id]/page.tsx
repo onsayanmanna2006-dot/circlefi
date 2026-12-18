@@ -16,7 +16,7 @@ import { formatLocal } from "@/lib/fx";
 import { formatUnits, periodNoun, relativeDate, shortAddr, shortDate, toNumber, toUnits } from "@/lib/format";
 import { useCircle, useNow, useReputation, useStrictQuote, usePayouts, useTx } from "@/lib/hooks";
 import { circleName, displayName } from "@/lib/names";
-import { DENOMS, localFor, quoteTime } from "@/lib/reflector";
+import { DENOMS, isGold, localFor, quoteTime, unitOf, usdPerGram } from "@/lib/reflector";
 import type { Circle } from "@/lib/types";
 
 export default function CirclePage() {
@@ -239,11 +239,11 @@ function ActionPanel({ c, me }: { c: Circle; me: string | null }) {
             ) : fx.quote ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                 <dt className="text-paper-2">Circle</dt>
-                <dd className="tnum">{qs.get("local") ?? "?"} {denom} per round</dd>
+                <dd className="tnum">{qs.get("local") ?? "?"} {unitOf(denom)} per round</dd>
                 <dt className="text-paper-2">Rate</dt>
-                <dd className="tnum">1 USDC = {fx.quote.perUsd.toFixed(2)} {denom}</dd>
+                <dd className="tnum">{isGold(denom) ? `1 g = ${usdPerGram(fx.quote).toFixed(2)} USDC (1 oz = ${(usdPerGram(fx.quote) * 31.1035).toFixed(2)})` : `1 USDC = ${fx.quote.perUsd.toFixed(2)} ${denom}`}</dd>
                 <dt className="text-paper-2">You pay</dt>
-                <dd className="tnum">{formatUnits(c.amount)} USDC ≈ {localFor(toNumber(c.amount), fx.quote).toFixed(2)} {denom}</dd>
+                <dd className="tnum">{formatUnits(c.amount)} USDC ≈ {localFor(toNumber(c.amount), fx.quote).toFixed(isGold(denom) ? 3 : 2)} {unitOf(denom)}</dd>
                 <dd className="col-span-2 mt-1 text-xs text-paper-3">
                   Price from Reflector, updated {quoteTime(fx.quote)}. The contract charges the USDC amount fixed at creation; it does not re-price rounds.
                 </dd>

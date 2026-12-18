@@ -18,3 +18,7 @@ export const contractUrl = (id: string) => `${EXPLORER}/contract/${id}`;
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://circlefi-app.vercel.app";
 export const GITHUB = "https://github.com/onsayanmanna2006-dot/circlefi";
+
+/** Feature flags, OFF unless named in NEXT_PUBLIC_FEATURES (comma separated): "gold", "emergency". */
+const ON = (process.env.NEXT_PUBLIC_FEATURES ?? "").split(",").map((x) => x.trim());
+export const FEATURES = { gold: ON.includes("gold"), emergency: ON.includes("emergency") };

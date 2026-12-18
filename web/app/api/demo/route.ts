@@ -3,9 +3,9 @@
 import { Asset, Keypair, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { basicNodeSigner, type AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import { NextResponse } from "next/server";
-import { NETWORK } from "@/lib/config";
+import { FEATURES, NETWORK } from "@/lib/config";
 import { Client } from "@/lib/contract/bindings";
-import { reflectorQuote, usdcFor } from "@/lib/reflector";
+import { reflectorQuote, usdcStroops } from "@/lib/reflector";
 
 export const maxDuration = 60;
 
@@ -53,8 +53,8 @@ const keys = () =>
   (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
 
 type Step =
-  | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS"; amount: number } }
-  | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number; quote?: string }
+  | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS" | "XAU"; amount: number } }
+  | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number; quote?: "MXN" | "ARS" | "XAU" }
   | { step: "payout" | "summary"; id: number };
 
 export async function POST(req: Request) {
@@ -76,10 +76,12 @@ export async function POST(req: Request) {
     if (body.step === "create") {
       const c = as(kps[0]);
       // Local-currency sample: the server reads the Reflector price itself, so the client cannot choose the amount.
-      const q = body.local && ["MXN", "ARS"].includes(body.local.code) && body.local.amount > 0 && body.local.amount <= 100_000 ? await reflectorQuote(body.local.code) : null;
-      const usdc = q ? usdcFor(body.local!.amount, q) : null;
+      const allowed = FEATURES.gold ? ["MXN", "ARS", "XAU"] : ["MXN", "ARS"];
+      const q = body.local && allowed.includes(body.local.code) && body.local.amount > 0 && body.local.amount <= 100_000 ? await reflectorQuote(body.local.code) : null;
+      const stroops = q ? usdcStroops(body.local!.amount, q) : null; // exact, rounded up to the stroop
+      const usdc = stroops ? Number(stroops) / 1e7 : null;
       const tx = await c.create({
-        creator: kps[0].publicKey(), token: NETWORK.tokenId, amount: usdc ? BigInt(Math.round(usdc * 100)) * (U / 100n) : DEMO.amount, size: DEMO.size,
+        creator: kps[0].publicKey(), token: NETWORK.tokenId, amount: stroops ?? DEMO.amount, size: DEMO.size,
         period: DEMO.period, mode: { tag: MODE_TAG[body.mode ?? "bidding"] ?? "Bid", values: undefined }, bid_window: DEMO.bidWindow,
       });
       const sent = await tx.signAndSend();
@@ -112,6 +114,7 @@ export async function POST(req: Request) {
     }
 
     // Pay-time quote (local-currency circles): read the price first; a missing or stale price throws and nothing is paid.
+    if (body.step === "pay" && body.quote === "XAU" && !FEATURES.gold) return NextResponse.json({ error: "Gold circles are not enabled." }, { status: 400 });
     const q = body.step === "pay" && body.quote ? await reflectorQuote(body.quote) : null;
     const kp = kps["who" in body ? body.who : 0];
     if (!kp) return NextResponse.json({ error: "Bad request." }, { status: 400 });
