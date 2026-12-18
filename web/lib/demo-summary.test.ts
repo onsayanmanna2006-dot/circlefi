@@ -30,10 +30,12 @@ test("emergency summary: paid, with the held-back remainder", () => {
   const lines = describeEmergency(
     { requester: 0, status: "Paid", ask: "250000000", paid: "250000000", reason: "Clinic bill", yes: [1, 2], no: [3], payee: "the clinic" },
     ["300000000", "0", "0", "0"],
+    "400000000",
   ).join(" ");
   assert.match(lines, /Valentina asked/);
   assert.match(lines, /Voted yes: Mehmet, Priya\. Voted no: Diego/);
-  assert.match(lines, /the clinic received 25 USDC/);
+  assert.match(lines, /The clinic received 25 USDC/);
+  assert.match(lines, /The other 15 USDC was not paid out/);
   assert.match(lines, /30 USDC locked/);
 });
 

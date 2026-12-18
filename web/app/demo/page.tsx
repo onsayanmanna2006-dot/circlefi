@@ -318,7 +318,7 @@ function SummaryPanel({ summary, circle }: { summary: Summary; circle: number | 
 /** Scripted emergency payout: Valentina asks for the pot for a clinic bill, the others vote, the contract pays the clinic. */
 function EmergencyDemo() {
   const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
-  const [out, setOut] = useState<{ emergency?: EmergencySummary; locked?: string[] } | null>(null);
+  const [out, setOut] = useState<{ emergency?: EmergencySummary; locked?: string[]; pot?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function go() {
@@ -336,7 +336,7 @@ function EmergencyDemo() {
       add("Priya votes yes: more than half of the other three, so it passes", (await post({ step: "em_vote", id, who: 2, yes: true, em: true })).hash);
       for (let i = 0; i < 4; i++) add(`${NAMES[i]} pays 10 USDC`, (await post({ step: "pay", id, who: i, em: true })).hash);
       add("Payout: the pot goes to the clinic instead of the normal receiver", (await post({ step: "payout", id, em: true })).hash);
-      const sum = (await post({ step: "summary", id, em: true })) as unknown as { emergency?: EmergencySummary; locked?: string[] };
+      const sum = (await post({ step: "summary", id, em: true })) as unknown as { emergency?: EmergencySummary; locked?: string[]; pot?: string };
       setOut(sum);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -362,7 +362,7 @@ function EmergencyDemo() {
       {out && (
         <div className="surface-hi mt-6 space-y-2 rounded-2xl p-5 text-sm text-paper-2">
           <h3 className="display text-xl text-paper">What the contract did</h3>
-          {describeEmergency(out.emergency, out.locked).map((l, i) => <p key={i}>{l}</p>)}
+          {describeEmergency(out.emergency, out.locked, out.pot).map((l, i) => <p key={i}>{l}</p>)}
         </div>
       )}
     </div>

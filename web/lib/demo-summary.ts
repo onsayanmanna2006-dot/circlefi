@@ -70,16 +70,16 @@ export interface EmergencySummary {
 }
 
 /** Plain-language account of an emergency payout: who asked, who voted how, who received what, what protects the circle. */
-export function describeEmergency(e: EmergencySummary | null | undefined, locked?: string[]) {
+export function describeEmergency(e: EmergencySummary | null | undefined, locked?: string[], pot?: string) {
   const who = NAMES[e?.requester ?? -1] ?? "A member";
   const names = (l?: number[]) => (l ?? []).map((i) => NAMES[i]).filter(Boolean).join(", ") || "nobody";
   const payee = e?.payee ?? "the named payee";
   const lines = [`${who} asked the circle to send up to ${usdc(e?.ask)} USDC to ${payee}: “${e?.reason ?? "an emergency"}”.`];
   lines.push(`Voted yes: ${names(e?.yes)}. Voted no: ${names(e?.no)}. ${who} cannot vote on their own request; it needs more than half of the other members.`);
   if (e?.status === "Paid") {
-    const kept = big(e.ask) - big(e.paid);
+    const kept = big(pot) - big(e.paid); // what the pot held beyond what the payee got
     lines.push(
-      `${payee} received ${usdc(e.paid)} USDC, paid by the contract straight to the payee. ${who} received nothing and their turn is used up.` +
+      `${payee[0].toUpperCase()}${payee.slice(1)} received ${usdc(e.paid)} USDC, paid by the contract straight to the payee. ${who} received nothing and their turn is used up.` +
         (kept > 0n ? ` The other ${usdc(kept)} USDC was not paid out: it is locked as ${who}’s collateral and returned at the end.` : ""),
     );
     const lockedNow = locked?.[e.requester ?? -1];
