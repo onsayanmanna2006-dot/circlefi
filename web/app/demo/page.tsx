@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Check, Spinner } from "@/components/icons";
 import { Button, ErrorState, Segmented } from "@/components/ui";
 import { Boundary } from "@/components/boundary";
@@ -379,6 +379,11 @@ function EmergencyDemo() {
  * It is a separate step: the escrow only accepts standard testnet USDC, not the circle's tUSDC, so it is NOT funded from the circle's pot.
  */
 function EscrowDemo() {
+  // The server decides: with no Trustless Work key the escrow section simply does not appear and the rest of the demo is unaffected.
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    fetch("/api/features").then((r) => r.json()).then((j) => setAvailable(j?.escrow === true)).catch(() => setAvailable(false));
+  }, []);
   const [steps, setSteps] = useState<{ label: string; hash?: string }[]>([]);
   const [contractId, setContractId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -403,6 +408,7 @@ function EscrowDemo() {
       setBusy(false);
     }
   }
+  if (!available) return null;
   return (
     <div className="mx-auto max-w-3xl px-5 pb-16 pt-4 sm:px-8">
       <h2 className="display text-3xl">Pay the clinic through an escrow</h2>

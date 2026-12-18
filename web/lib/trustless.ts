@@ -1,10 +1,11 @@
-// Trustless Work escrow helper. SERVER ONLY: it reads TRUSTLESS_WORK_API_KEY, which must never get a NEXT_PUBLIC_ prefix.
+// Trustless Work escrow helper. SERVER ONLY (`server-only` breaks the build if a client component imports it).
+// The API key comes from lib/env.ts and must never get a NEXT_PUBLIC_ prefix.
 // Every Trustless Work call returns an unsigned transaction; we sign it with a server-held demo key and submit it through
 // their /helper/send-transaction. Testnet only (dev.api.trustlesswork.com).
+import "server-only";
 import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 import { NETWORK } from "@/lib/config";
-
-export const TW_BASE = process.env.TRUSTLESS_WORK_BASE_URL || "https://dev.api.trustlesswork.com";
+import { assertTestnet, safeMessage, trustlessWork } from "@/lib/env";
 
 /**
  * The escrow only accepts standard testnet USDC (issuer below). The circle itself runs on the demo tUSDC, which the
@@ -12,22 +13,25 @@ export const TW_BASE = process.env.TRUSTLESS_WORK_BASE_URL || "https://dev.api.t
  */
 export const ESCROW_ASSET = { address: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5", symbol: "USDC" } as const;
 
-export const escrowEnabled = () => Boolean(process.env.TRUSTLESS_WORK_API_KEY);
-
 /** One call to the API. Errors carry the API's own message and never the key. */
 async function call(path: string, body: unknown): Promise<Record<string, unknown>> {
-  const key = process.env.TRUSTLESS_WORK_API_KEY;
-  if (!key) throw new Error("Escrow is not configured on this server.");
-  const res = await fetch(TW_BASE + path, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": key },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(25_000),
-  });
+  const { key, baseUrl } = trustlessWork();
+  let res: Response;
+  try {
+    res = await fetch(baseUrl + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    // Never rethrow the fetch error: it can carry request details.
+    throw new Error("Escrow service: could not be reached.");
+  }
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try { json = JSON.parse(text); } catch { /* not JSON */ }
-  if (!res.ok) throw new Error(`Escrow service: ${typeof json.message === "string" ? json.message : `HTTP ${res.status}`}`);
+  if (!res.ok) throw new Error(`Escrow service: ${typeof json.message === "string" ? safeMessage(new Error(json.message), 160) : `HTTP ${res.status}`}`);
   return json;
 }
 
@@ -35,6 +39,7 @@ async function call(path: string, body: unknown): Promise<Record<string, unknown
 async function signAndSubmit(res: Record<string, unknown>, signer: Keypair): Promise<{ contractId?: string; hash?: string }> {
   const xdr = res.unsignedTransaction;
   if (typeof xdr !== "string") throw new Error("Escrow service returned no transaction to sign.");
+  assertTestnet(NETWORK.passphrase);
   const tx = TransactionBuilder.fromXDR(xdr, NETWORK.passphrase);
   tx.sign(signer);
   const sent = await call("/helper/send-transaction", { signedXdr: tx.toXDR() });

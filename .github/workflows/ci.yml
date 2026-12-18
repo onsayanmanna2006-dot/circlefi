@@ -18,3 +18,18 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build
+      - name: No secret names or keys in the browser bundle
+        run: |
+          if grep -rIlE 'TRUSTLESS_WORK_API_KEY|DEMO_CLINIC_SECRET|DEMO_SECRETS|VERCEL_OIDC_TOKEN|(^|[^A-Za-z0-9])S[A-Z2-7]{55}([^A-Za-z0-9]|$)' .next/static; then
+            echo "A secret name or key is in the client bundle"; exit 1
+          fi
+          if find .next/static -name '*.map' | grep -q .; then echo "Source maps were shipped"; exit 1; fi
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Scan the working tree and all history (prints locations only)
+        run: ./scripts/scan-secrets.sh --all
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

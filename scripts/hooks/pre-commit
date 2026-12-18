@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Blocks a commit that contains a secret-shaped string or a forbidden file (.env, keys, .stellar/ ...).
+exec "$(git rev-parse --show-toplevel)/scripts/scan-secrets.sh" --staged
