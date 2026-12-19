@@ -2,140 +2,100 @@
 
 [![CI](https://github.com/onsayanmanna2006-dot/circlefi/actions/workflows/ci.yml/badge.svg)](https://github.com/onsayanmanna2006-dot/circlefi/actions/workflows/ci.yml)
 
+**A Soroban contract replaces the organiser of a rotating savings circle (tanda, pandero, altın günü, chit fund), so nobody has to trust a person with the pot.**
+
 **Live demo: https://circlefi-app.vercel.app/demo** (Stellar testnet, no wallet needed)
 
-**Rotating savings circles on Stellar.** Built for the *Build Your Bridge* hackathon (Stellar Chile, Rise In, SDF, Trustless Work).
+Built for the *Build Your Bridge* hackathon (Stellar Chile, Rise In, SDF, Trustless Work). It is a prototype: to our knowledge it has had no security review beyond our own tests (see the limits below).
 
-## The problem
+## What is real on Stellar testnet
 
-Hundreds of millions of people save in rotating circles (tanda, pandero and cundina in Latin America, altın günü in Türkiye, chit funds in India) because banks are expensive, distant or untrusted. Everyone pays in each round and one member takes the pot, so the whole thing runs on trust in an organiser who holds the cash. When it goes wrong, the organiser vanishes or a member who already received the pot stops paying, and the people who needed the circle most lose their savings.
+Everything on `/demo` is a real transaction signed by four server-held testnet wallets. Each row links to Stellar Expert.
 
-## What CircleFi does
+- **Three payout modes**, chosen at `create`: `Fixed` (join order), `Random` (Soroban PRNG among members who have not received the pot), `Bid` (chit-fund auction; the winner gets pot minus discount, the discount is split among the others).
+- **Reputation-based collateral.** The contract records on-time and missed payments per address. 3+ on-time payments with no miss lock 75% of the full collateral, 6+ lock 50%, any miss or fewer than 3 locks 100% (`TIERS` in `contracts/circle_v2/src/lib.rs`). Shortfall of a reduced-collateral winner is withheld from the prize and locked.
+- **MXN sample.** A circle sized in pesos: the price is read from the Reflector FX oracle, and the USDC amount is fixed at creation.
+- **Gold-day sample.** The same with grams of gold (`XAU`, per troy ounce / 31.1035), rounded up to the next stroop (`web/lib/price-math.ts`).
+- **Emergency payout by vote** (`circle_v3`). A member asks the circle to send the pot early to a named payee (never themselves); more than half of the other members must vote yes; the contract refuses requests that would leave the circle uncovered.
+- **Trustless Work escrow.** A real single-release escrow on testnet: deploy, fund, the clinic marks the invoice done, the approver approves, release.
 
-A Soroban contract replaces the organiser. It holds the USDC, enforces the order, and covers a skipped payment from the skipper's locked collateral, so the pot stays full. Members get an on-chain savings credit history, and people with a clean history lock less collateral.
+## Honest limits
 
-### Default protection: collateral
+- **Testnet only.** No real money. The four demo wallets are held by the server, so votes and approvals on `/demo` are scripted, not independent people.
+- **The circle runs on tUSDC**, a test asset with no value. The Trustless Work escrow only accepts standard testnet USDC (Circle's), so the escrow is a **separate** escrow funded with Circle test USDC from a demo wallet. It is **not** paid out of the circle's pot.
+- **Peso and gold amounts are not re-priced on-chain.** The USDC amount is fixed when the circle is created, the contract does no price check, and nothing is paid in pesos or gold. On-chain re-pricing of later rounds is on the roadmap.
+- Soroban's PRNG is not an unbiasable randomness beacon, so `Random` suits friends, not adversarial stakes.
+- Not built: passkey sign-in, a vote screen on the circle page for real wallets, mainnet, a security review.
 
-The member who receives the pot in round *k* of *N* needs `amount × (N − k)` locked, exactly the payments still owed afterwards (first receiver the most, last receiver nothing). In Random and Bid modes the seat is not known at join, so the worst case (seat 1) is locked and the excess is released on winning.
+## Contracts (Stellar testnet)
 
-### Three payout modes (chosen at `create`)
-
-| Mode | Receiver |
+| | Contract ID |
 |---|---|
-| `Fixed` | join order (tanda) |
-| `Random` | Soroban PRNG among members who have not received the pot |
-| `Bid` | chit-fund auction: the highest discount wins; the winner gets pot − discount and the discount is split equally among everyone else. Example: pot 40, discount 12 → winner 28, the other three 4 each |
-
-### Reputation-based collateral (the new part)
-
-Locking 3× the contribution keeps out the poorest members, who need circles most. The contract already records on-time and missed payments per address, so `contracts/circle_v2` uses that record:
-
-| History | Collateral locked |
-|---|---|
-| fewer than 3 on-time payments | 100% |
-| 3+ on time, 0 missed | 75% |
-| 6+ on time, 0 missed | 50% |
-| any missed payment | 100% |
-
-The tiers are the `TIERS` constant in `contracts/circle_v2/src/lib.rs`. History of the original deployment counts too (the new contract reads `reputation()` from it through a constructor argument), so the demo wallets keep their record.
-
-**Safety invariant (enforced and tested):** a member who has received the pot always has locked collateral ≥ the payments they still owe. If a reduced-collateral member wins, the shortfall is *withheld from their prize and locked* (it comes back at the end), so a later default can never leave the others short. The contract emits a `retained` event when this happens. Tests in `contracts/circle_v2/src/test.rs` cover it (`reduced_member_who_defaults_after_winning_cannot_leave_others_short`, `assert_covered`). Removing the retention line makes four tests fail, which we checked.
-
-Limits: a seat that locks 0 (the last receiver) cannot cover a missed payment; if several members default with no collateral left, the pot itself is short (the retained amount is capped by the pot). Soroban's PRNG is not an unbiasable randomness beacon, so Random mode suits friends, not adversarial stakes.
-
-### Reflector local-currency circles
-
-In countries with inflation a circle fixed in dollars loses its meaning for members who earn in pesos or lira. On `/create`, "Denominated in" accepts a local currency (MXN, ARS: the currencies on Reflector's **testnet** FX oracle; TRY and INR are on Reflector's mainnet feed only). The app reads Reflector's `lastprice` with a read-only call through the existing RPC client and shows local amount, rate, USDC amount and "price from Reflector, updated HH:MM" in the create and pay steps. A missing or stale price (older than 15 min, i.e. three missed 5-minute updates) **blocks creating and paying** with a clear message; there is no silent fallback.
-
-What is and is not on-chain: the USDC amount is fixed when the circle is created. There is **no on-chain price check** and the contract does not re-price later rounds; that is on the Roadmap. The pay step shows today's local value of the fixed USDC amount.
-
-### Gold-day circles (altın günü)
-
-Reflector's **testnet** FX oracle also carries gold (`XAU`, priced per troy ounce), so a circle can be fixed in grams of gold: for example 0.1 g a round. The gram price is the ounce price divided by 31.1035; the amount in USDC is that price times the grams, **rounded up to the next stroop (1e-7 USDC)** so the payer never underpays. That rule lives in one file (`web/lib/price-math.ts`) used by `/create`, the pay step and the demo server, and has its own tests (exact values, the real testnet price, round-up, stale or missing price blocked). Same limits as the peso circles: the USDC amount is fixed on-chain at creation, there is no on-chain price check, and later rounds are not re-priced. Gold is behind the feature flag `NEXT_PUBLIC_FEATURES=gold` and is off in production until switched on.
-
-### Emergency payout by group vote (`circle_v3`)
-
-A member can ask the circle to send the current pot (or part of it) early for an emergency, to a **named payee** such as a clinic, a school or a vendor, never to themselves. Rules, all enforced and tested in the contract:
-
-- The requester has not yet received the pot and never missed a payment. One request per member per circle, one request per round, not once everyone has paid and the payout is due.
-- Amount at most the full pot; a reason of up to 140 characters; the payee is not the requester and not the contract; the voting window is at most one round.
-- Each member votes once; the requester cannot vote. It passes when **more than half of the other members** vote yes and is rejected as soon as it cannot reach that. An undecided request lapses when its window ends or the round does, and no money moves.
-- If approved, the next `payout` sends the pot to the payee instead of the normal receiver. The requester's turn is used up.
-
-**Safety invariant.** After an emergency payout the circle stays fully covered even if the requester stops paying. At open time the request is refused (`NotCovered`) unless the amount plus the collateral the requester still has to top up fits inside the pot. At payout time the part of the pot not sent to the payee is added to the requester's locked collateral (returned at the end), and the payee amount shrinks if the requester's collateral was spent in the meantime. Two tests fail if either half is removed.
-
-Payment goes **directly from the contract to the payee**. The circle's pot is **not** paid through an escrow.
-
-**Trustless Work escrow (separate demo step, real but not wired to the pot).** `/demo` can also run a real [Trustless Work](https://trustlesswork.com) single-release escrow on testnet: deploy, fund, the clinic marks an invoice done, the approver approves, release to the clinic. Every step is a transaction on Stellar Expert. Two honest limits: (1) the escrow service only accepts standard testnet USDC (issuer `GBBD47…`), and rejected the circle's `tUSDC`, so the escrow is funded with that other test USDC from a demo wallet, **not** from the circle's pot; (2) the approver and the clinic are server-held demo accounts, so the approval is scripted. The API key stays on the server (`TRUSTLESS_WORK_API_KEY`, `DEMO_CLINIC_SECRET`, see `web/.env.example`). Fully tying the pot to an escrow needs the circle to run on that USDC. Flags: `NEXT_PUBLIC_FEATURES=emergency,escrow`; the demo uses a separate contract so the live one is untouched.
-
-## Tools used
-
-Soroban (Rust contracts, 103 unit tests, including negative authorization tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
-
-## Run it
-
-```bash
-cd web && cp .env.example .env.local && npm install && npm run dev   # http://localhost:3000, demo data by default
-```
-
-Live testnet mode: set `NEXT_PUBLIC_MOCK=false`. The `/demo` page runs a real circle with four server-held testnet wallets; set `DEMO_SECRETS` (four secret keys, comma separated, see `web/.env.example`).
-
-```bash
-cargo test                                  # 16 tests (original) + 20 tests (circle_v2)
-stellar contract build --package circle_v2  # -> target/wasm32v1-none/release/circle_v2.wasm
-stellar contract deploy --wasm target/wasm32v1-none/release/circle_v2.wasm --source <identity> --network testnet \
-  -- --legacy '"CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR"'  
-cd web && npx tsc --noEmit && npm run build
-```
-
-CI (GitHub Actions) runs `cargo test`, the type check and `next build` on every push.
-
-## Deployments (Stellar testnet)
-
-| | |
-|---|---|
-| **Current contract** (`circle_v2`: reputation collateral, used by `/demo`) | `CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ` |
-| **Emergency payout contract** (`circle_v3`, used only by the flagged emergency demo; history counts from `circle_v2`) | `CA3IGTFSFZ3MIJYPEFVGUVUARTKFQCURBZV4J3RZURNI4ZC625PACRVJ` |
-| **Original deployment** (bidding demo, 11 successful transactions, unchanged) | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
-| tUSDC token (SAC) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
+| `circle_v2` (current, used by `/demo`) | `CCWVLPJ2MI7RHZI5TNY66SPNU5QKUONZ3TWGMCFOKS2VZA6WVUKUEOLJ` |
+| `circle_v3` (emergency payout) | `CA3IGTFSFZ3MIJYPEFVGUVUARTKFQCURBZV4J3RZURNI4ZC625PACRVJ` |
+| Original deployment (history also counts) | `CCXOA6ZWFAW4TF4FN7DENDLCYO7CIXGOEYMGHIFT4PISIIUA5S4D2LBR` |
+| tUSDC token (Stellar Asset Contract) | `CBJO6X65CIVHPBM4SQ3FZXD7ZOXJUKUG6HSOHS7UB3MPFSC376AXJ3QK` |
 | Reflector FX oracle (testnet) | `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` |
 
-Testnet is reset periodically; redeploy and update the ids if it is.
+Trustless Work creates a new escrow contract on every run, so none is listed. Testnet is reset periodically; redeploy and update the IDs if it is.
 
-## Contract interface (`circle_v2`)
+## Example transactions (testnet, all successful, 2026-12-19)
 
-| Function | Notes |
-|---|---|
-| `__constructor(legacy: Option<Address>)` | original deployment whose history also counts |
-| `create(creator, token, amount, size, period, mode, bid_window) -> u32` | `mode`: `Fixed \| Random \| Bid`; `bid_window` only for Bid |
-| `required_collateral(id, position)` | full requirement, `amount × (size − position)` |
-| `collateral_percent(who)`, `join_collateral(id, who)` | the member's tier and exactly what they would lock |
-| `join` / `leave` / `contribute` / `bid` / `payout` / `withdraw` | as in the original; `payout` applies the retention rule |
-| `get`, `round_info`, `reputation` (own + legacy), `list` | reads |
+Open any hash at `https://stellar.expert/explorer/testnet/tx/<hash>`.
 
-Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bid_placed`, `retained`, `payout`, `unlocked`, `withdrawn`.
+| Feature | What the transaction is | Hash |
+|---|---|---|
+| Fixed order | `create` on `circle_v2` | `5760e549e3f3a9bb0f527d5ffdc3e9980227a4941fa9b876ed625f4f4228252b` |
+| Random draw | `create` on `circle_v2` | `950391db644309d99764b01840d50372885a9ca4ea4913f78ea820d43c22c09b` |
+| Bidding | `create` on `circle_v2` | `b245997f3e1e76d9ce3de301cdba5e63b210b7e6b69918b5ef42bc735e41063a` |
+| Reputation collateral | `join` locking 15 tUSDC where the full requirement was 30 | `16a39662578bd586fc6e8a4caea78cdb2700f0bd17b4310eadd081765d5cfad2` |
+| MXN sample | `create` of a 10.0056552 USDC round (200 MXN) | `227199742b15cb6fba5a2173d792ce675d7b610efab95d6e272a76e2bb71ac3e` |
+| Gold-day sample | `create` of an 11.8618755 USDC round (0.1 g of gold) | `c4640b65cbe487196686d3834b955878994346e2eba53e615027a85f074f5fb2` |
+| Emergency payout | `open_emergency` on `circle_v3` | `92df730b8771515949ee466e1c63a2bdf140187e3cb71539322237c32cfc5343` |
+| Trustless Work escrow | `release_funds` on the escrow contract | `9714ab0c4c7c37ef74715c9820b059b5d2cf76a82dc420ef051b021f25c4406d` |
 
-## Real vs simulated
+The MXN and gold rows are identified by their amounts, which match the Reflector price at the time; the circle itself does not store the currency.
 
-- **Real:** the contracts, every transaction on `/demo` (each row links to Stellar Expert), the on-chain credit history, the Reflector price reads.
-- **Simulated / not real money:** it is **testnet only**. tUSDC is a test asset with no value. The four `/demo` wallets are held by the server so a reviewer needs no wallet, and their credit history accumulates across demo runs (Diego's missed count keeps growing). The home page and `/circles` use demo data unless `NEXT_PUBLIC_MOCK=false`. Local-currency amounts are quotes; nothing is paid in pesos.
-- **Gold and peso amounts** are Reflector quotes turned into a fixed USDC amount at creation; nothing is paid in gold or pesos. The "clinic" in the emergency demo is a testnet account made for the demo.
-- **Emergency votes** are real transactions, but the four voters are the server-held demo wallets, so the vote is scripted, not independent people.
-- **Not built:** passkey sign-in, paying the circle's pot through an escrow (the escrow demo is a separate step funded with other test USDC), on-chain price validation, mainnet.
+## Architecture
 
-## Roadmap
+1. `contracts/circle`, `circle_v2`, `circle_v3`: Soroban contracts in Rust. They hold the USDC, enforce the order, and cover a skipped payment from the skipper's locked collateral.
+2. `web/`: Next.js app. `/create`, `/circle/[id]` and `/me` talk to the contract; Freighter signs for real wallets. `NEXT_PUBLIC_MOCK=true` runs on demo data.
+3. `web/app/api/demo/route.ts`: signs the `/demo` steps with server-held testnet keys, with origin check, input validation, per-IP rate limits and secret scrubbing (`web/lib/guard.ts`).
+4. `web/lib/reflector.ts` and `price-math.ts`: read-only Reflector price reads; a stale (>15 min) or missing price blocks creating and paying.
+5. `web/lib/trustless.ts`: server-only Trustless Work client; the API key never reaches the browser.
 
-- Pay the emergency pot itself through the Trustless Work escrow: run the circle on the USDC the escrow accepts (today it rejects `tUSDC`), so the contract funds the escrow and the payee is paid on release, instead of directly.
-- Emergency payout in the original deployment's UI for real wallets (today it is a contract and a scripted demo; there is no vote screen on the circle page yet).
-- On-chain price validation: check the Reflector price inside `contribute` (about 1% tolerance) and re-price rounds, which needs per-round amounts and a collateral buffer for price moves.
-- Store the denomination on-chain instead of in the share link.
-- Passkey sign-in (Passkey Kit) beside Freighter.
-- TRY / INR circles once a mainnet RPC and mainnet USDC are wired in.
-- Security review before any mainnet use.
+## Run it locally
+
+```bash
+cd web && cp .env.example .env.local && npm install && npm run dev   # http://localhost:3000, demo data
+```
+
+Names in `web/.env.example` (set values in `.env.local`, which is git-ignored):
+
+- Public: `NEXT_PUBLIC_MOCK`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_NETWORK_PASSPHRASE`, `NEXT_PUBLIC_CONTRACT_ID`, `NEXT_PUBLIC_TOKEN_ID`, `NEXT_PUBLIC_FEATURES` (`gold`, `emergency`, `escrow`, comma separated).
+- Server only: `DEMO_SECRETS` (four testnet keys), `TRUSTLESS_WORK_API_KEY`, `DEMO_CLINIC_SECRET`.
+
+Set `NEXT_PUBLIC_MOCK=false` for live testnet mode. Never commit a `.env*` file; CI and a pre-commit hook scan for secrets.
+
+## Tests
+
+```bash
+cargo test                           # 103 tests: circle 26, circle_v2 30, circle_v3 47
+cd web && npx tsc --noEmit && npm test   # type check, then 17 tests (summary, price math, abuse guard)
+./scripts/scan-secrets.sh --all      # secret scan, prints locations only
+```
+
+CI runs the contract tests, type check, web tests, build and secret scans on every push and PR.
+
+## Tech stack
+
+Rust and Soroban SDK 30, Stellar testnet, Reflector (SEP-40 FX oracle), Trustless Work (escrow API), Freighter, Next.js 16, React 19, Tailwind 4, Framer Motion, TypeScript, Vercel, GitHub Actions.
 
 ## Team
 
 - **Sayan**: smart contracts, deployment, oracle helper
 - **Souvik**: frontend
 
-More docs: [`docs/PITCH.md`](docs/PITCH.md), [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md), [`docs/USER_FEEDBACK.md`](docs/USER_FEEDBACK.md), [`docs/CHECKLIST.md`](docs/CHECKLIST.md).
+## License
+
+MIT, see [`LICENSE`](LICENSE). More notes: [`docs/PITCH.md`](docs/PITCH.md), [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md), [`docs/USER_FEEDBACK.md`](docs/USER_FEEDBACK.md).
