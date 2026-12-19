@@ -13,8 +13,20 @@ export type Step = { em?: boolean } & (
 
 /** Steps that begin a new run (they create a circle or an escrow). Only these count against the run limits. */
 export const isRunStart = (s: Step) => s.step === "create" || s.step === "es_deploy";
-/** Steps that finish a run, which frees the "one run at a time" lock early. */
-export const isRunEnd = (s: Step) => s.step === "summary" || s.step === "es_release";
+/** Steps that finish a run, which frees the "one run at a time" lock early. The payout is the last write of every circle sample (the MXN and gold samples never send a summary). */
+export const isRunEnd = (s: Step) => s.step === "payout" || s.step === "summary" || s.step === "es_release";
+
+/**
+ * The visitor's IP: first value of x-vercel-forwarded-for (set by Vercel itself), else x-forwarded-for, else x-real-ip.
+ * With none of them, visitors are told apart by user agent instead of all sharing one "unknown" bucket.
+ */
+export function clientIp(h: { get(name: string): string | null }): string {
+  for (const name of ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"]) {
+    const first = h.get(name)?.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  return `ua:${(h.get("user-agent") ?? "none").slice(0, 60)}`;
+}
 
 const int = (v: unknown, min: number, max: number): number | null =>
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null;
@@ -102,10 +114,10 @@ export interface Limits {
   windowMs: number;
   /** New runs in total per UTC day. */
   runsPerDay: number;
-  /** How long one run may hold the "one at a time" lock without another request. */
+  /** The longest one run may hold the "one at a time" lock. A hard limit from the run start: it is never extended. */
   lockMs: number;
 }
-export const DEFAULT_LIMITS: Limits = { stepsPerWindow: 150, runsPerWindow: 3, windowMs: 10 * 60_000, runsPerDay: 60, lockMs: 4 * 60_000 };
+export const DEFAULT_LIMITS: Limits = { stepsPerWindow: 150, runsPerWindow: 3, windowMs: 10 * 60_000, runsPerDay: 60, lockMs: 5 * 60_000 };
 
 export type Verdict = { ok: true } | { ok: false; reason: "rate" | "busy" | "daily"; retryAfterSec: number };
 
@@ -146,8 +158,6 @@ export class Guard {
       this.day.count++;
       this.runs.set(ip, [...runs, t]);
       this.lock = { ip, until: t + this.limits.lockMs };
-    } else if (this.lock && this.lock.ip === ip) {
-      this.lock.until = t + this.limits.lockMs; // the active run is still going
     }
     this.steps.set(ip, [...steps, t]);
     if (this.steps.size > 2000) for (const k of [...this.steps.keys()].slice(0, 1000)) this.steps.delete(k);
@@ -155,13 +165,27 @@ export class Guard {
     return { ok: true };
   }
 
-  /** A run finished: let the next one start. */
+  /** A run finished (or failed): let the next one start. */
   finish(ip: string) {
     if (this.lock?.ip === ip) this.lock = null;
+  }
+
+  /** A run start that failed before doing anything useful does not use up the visitor's quota or the daily cap. */
+  refund(ip: string) {
+    const r = this.runs.get(ip);
+    if (r?.length) { r.pop(); if (!r.length) this.runs.delete(ip); }
+    if (this.day.count > 0) this.day.count--;
   }
 }
 
 /** An error whose message is written by us and is safe to show in the browser as is. Any other error is replaced by a generic one. */
 export class UserError extends Error {}
 
-export const BUSY_MESSAGE = "The demo is busy or has reached its limit. Please try again in a minute.";
+/** The text for a refused request: it says which case it is and when to retry. */
+export function limitMessage(v: Extract<Verdict, { ok: false }>): string {
+  const mins = Math.max(1, Math.ceil(v.retryAfterSec / 60));
+  const m = `${mins} minute${mins === 1 ? "" : "s"}`;
+  if (v.reason === "busy") return `Another demo is running, try again in ${v.retryAfterSec} second${v.retryAfterSec === 1 ? "" : "s"}.`;
+  if (v.reason === "daily") return `The demo reached its daily limit, try again in ${m}.`;
+  return `You reached the limit, try again in ${m}.`;
+}

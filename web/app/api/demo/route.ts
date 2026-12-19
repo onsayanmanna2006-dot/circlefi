@@ -5,7 +5,7 @@ import { basicNodeSigner, type AssembledTransaction } from "@stellar/stellar-sdk
 import { NextResponse } from "next/server";
 import { EMERGENCY, FEATURES, NETWORK, SITE_URL } from "@/lib/config";
 import { assertTestnet, clinicKeypair, demoKeypairs, escrowAvailable, safeMessage } from "@/lib/env";
-import { BUSY_MESSAGE, Guard, isRunEnd, isRunStart, parseStep, sameOrigin, UserError, type Step } from "@/lib/guard";
+import { clientIp, Guard, isRunEnd, isRunStart, limitMessage, parseStep, sameOrigin, UserError, type Step } from "@/lib/guard";
 import { Client } from "@/lib/contract/bindings";
 import { reflectorQuote, usdcStroops } from "@/lib/reflector";
 import * as escrow from "@/lib/trustless";
@@ -53,7 +53,10 @@ function coverEveryWinner(tx: AssembledTransaction<unknown>, members: string[]) 
 }
 
 const guard = new Guard();
-const clientIp = (req: Request) => (req.headers.get("x-forwarded-for")?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "unknown").trim().slice(0, 64);
+const refuse = (v: Parameters<typeof limitMessage>[0]) => {
+  console.warn(`demo route: refused (${v.reason}), retry in ${v.retryAfterSec}s`); // the case only, never the IP
+  return fail(limitMessage(v), 429, { "retry-after": String(v.retryAfterSec) });
+};
 const fail = (error: string, status: number, headers?: Record<string, string>) => NextResponse.json({ error }, { status, headers });
 
 export async function POST(req: Request) {
@@ -64,15 +67,17 @@ export async function POST(req: Request) {
   const body = parseStep(await req.json().catch(() => null));
   if (!body) return fail("Bad request.", 400);
   // 3. Abuse limits: per-IP rate, one run at a time, daily cap. Checked before any chain or escrow work.
-  const ip = clientIp(req);
-  const verdict = guard.check(ip, isRunStart(body));
-  if (!verdict.ok) return fail(BUSY_MESSAGE, 429, { "retry-after": String(verdict.retryAfterSec) });
+  const ip = clientIp(req.headers);
+  const start = isRunStart(body);
+  const verdict = guard.check(ip, start);
+  if (!verdict.ok) return refuse(verdict);
+  let ok = false;
   try {
     assertTestnet(NETWORK.passphrase); // refuse to sign anywhere but the testnet
     const kps = demoKeypairs();
     if (kps.length < 4) return fail("Demo wallets are not configured on this server.", 503);
     const res = await handle(body, kps);
-    if (res.ok && isRunEnd(body)) guard.finish(ip);
+    ok = res.ok;
     return res;
   } catch (e) {
     // Generic to the browser: a contract error code is passed on (the page needs it), anything else is scrubbed and capped.
@@ -80,6 +85,10 @@ export async function POST(req: Request) {
     console.error("demo route:", msg);
     const shown = e instanceof UserError || msg.startsWith("Escrow service:") ? msg : msg.match(/Error\(Contract, #\d+\)/)?.[0];
     return fail(shown ?? "The demo step failed. Please try again.", 502);
+  } finally {
+    // Always release: a finished run frees the lock, and a run that failed to even start frees both the lock and its quota.
+    if (isRunEnd(body)) guard.finish(ip);
+    else if (start && !ok) { guard.finish(ip); guard.refund(ip); }
   }
 }
 
@@ -206,8 +215,8 @@ async function handle(body: Step, kps: Keypair[]): Promise<Response> {
 /** Public addresses of the demo members, so the page can show them and read their credit history. */
 export async function GET(req: Request) {
   // Public read, but it queries the RPC for every member, so it shares the per-IP request cap.
-  const v = guard.check(clientIp(req), false);
-  if (!v.ok) return fail(BUSY_MESSAGE, 429, { "retry-after": String(v.retryAfterSec) });
+  const v = guard.check(clientIp(req.headers), false);
+  if (!v.ok) return refuse(v);
   const kps = demoKeypairs();
   const members = kps.map((k) => k.publicKey());
   if (kps.length < 4) return NextResponse.json({ members });

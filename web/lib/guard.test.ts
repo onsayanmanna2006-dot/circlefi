@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Guard, parseStep, redact, sameOrigin, DEFAULT_LIMITS } from "./guard.ts";
+import { Guard, parseStep, redact, sameOrigin, clientIp, limitMessage, isRunEnd, DEFAULT_LIMITS } from "./guard.ts";
 
 const CID = "C" + "A".repeat(55);
 const SECRET_KEY = "S" + "A".repeat(55); // shaped like a Stellar secret key, not a real one
@@ -82,4 +82,54 @@ test("guard: daily cap across IPs, and a per-IP cap on any steps", () => {
   assert.equal(!r.ok && r.reason, "rate");
   t += 24 * 3600_000; // next UTC day
   assert.ok(g.check("c", true).ok);
+});
+
+const hdr = (o: Record<string, string>) => ({ get: (n: string) => o[n] ?? null });
+
+test("clientIp: first x-vercel-forwarded-for, then x-forwarded-for, then x-real-ip; no shared fallback", () => {
+  assert.equal(clientIp(hdr({ "x-vercel-forwarded-for": "1.2.3.4, 9.9.9.9", "x-forwarded-for": "5.5.5.5" })), "1.2.3.4");
+  assert.equal(clientIp(hdr({ "x-forwarded-for": " 5.5.5.5 , 6.6.6.6" })), "5.5.5.5");
+  assert.equal(clientIp(hdr({ "x-real-ip": "7.7.7.7" })), "7.7.7.7");
+  assert.notEqual(clientIp(hdr({ "user-agent": "A" })), clientIp(hdr({ "user-agent": "B" }))); // headerless visitors do not share one bucket
+  assert.notEqual(clientIp(hdr({})), "unknown");
+});
+
+test("guard: one visitor at the limit does not block another visitor", () => {
+  const g = new Guard(DEFAULT_LIMITS, () => 0);
+  for (let i = 0; i < 3; i++) { assert.ok(g.check("a", true).ok); g.finish("a"); }
+  assert.equal(g.check("a", true).ok, false);
+  assert.ok(g.check("b", true).ok);
+});
+
+test("guard: the lock is a hard 5 minute limit, not extended by the owner's later steps", () => {
+  assert.equal(DEFAULT_LIMITS.lockMs, 5 * 60_000);
+  let t = 0;
+  const g = new Guard(DEFAULT_LIMITS, () => t);
+  assert.ok(g.check("a", true).ok);
+  t = 4 * 60_000; assert.ok(g.check("a", false).ok); // owner is still stepping
+  assert.equal(g.check("b", true).ok, false);
+  t = 5 * 60_000 + 1; // 5 minutes after the START, however many steps came in between
+  assert.ok(g.check("b", true).ok);
+});
+
+test("guard: a failed run start is refunded, so it uses neither the visitor's quota nor the daily cap", () => {
+  const g = new Guard({ ...DEFAULT_LIMITS, runsPerDay: 1 }, () => 0);
+  for (let i = 0; i < 6; i++) { assert.ok(g.check("a", true).ok); g.finish("a"); g.refund("a"); }
+  assert.ok(g.check("b", true).ok); // the daily cap of 1 is still free for a real run
+});
+
+test("guard: the payout, summary and escrow release end a run", () => {
+  assert.ok(isRunEnd({ step: "payout", id: 1 }) && isRunEnd({ step: "summary", id: 1 }));
+  assert.ok(!isRunEnd({ step: "pay", id: 1, who: 0 }));
+});
+
+test("error text says which case it is", () => {
+  const busy = new Guard(DEFAULT_LIMITS, () => 0);
+  busy.check("a", true);
+  const b = busy.check("b", true);
+  assert.ok(!b.ok && /^Another demo is running, try again in \d+ seconds?\.$/.test(limitMessage(b)));
+  const rate = new Guard(DEFAULT_LIMITS, () => 0);
+  for (let i = 0; i < 3; i++) { rate.check("a", true); rate.finish("a"); }
+  const r = rate.check("a", true);
+  assert.ok(!r.ok && limitMessage(r) === "You reached the limit, try again in 10 minutes.");
 });
