@@ -353,7 +353,7 @@ function EmergencyDemo() {
     <div className="mx-auto max-w-3xl px-5 pb-16 pt-12 sm:px-8">
       <h2 className="display text-3xl">Emergency payout by vote</h2>
       <p className="mt-3 max-w-xl text-paper-2">
-        A member can ask the circle for the pot early, for a named payee only (a clinic, a school, a vendor), never for themselves. The other members vote; more than half must say yes. The contract refuses any request that would leave the circle uncovered if the member then stopped paying. Payment goes straight from the contract to the payee. The escrow below is a separate, real Trustless Work escrow on testnet.
+        A member can ask the circle for the pot early, for a named payee only (a clinic, a school, a vendor), never for themselves. The other members vote; more than half must say yes. The contract refuses any request that would leave the circle uncovered if the member then stopped paying. Payment goes straight from the contract to the payee.{FEATURES.escrow ? " The escrow below is a separate, real Trustless Work escrow on testnet." : ""}
       </p>
       <div className="mt-5"><Button onClick={() => void go()} disabled={busy}>{busy ? "Running on testnet…" : "Run the emergency payout"}</Button></div>
       {err && <div className="mt-4"><ErrorState message={err} onRetry={() => void go()} /></div>}

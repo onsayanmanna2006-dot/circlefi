@@ -99,7 +99,7 @@ async function handle(body: Step, kps: Keypair[]): Promise<Response> {
   {
     // Escrow add-on (Trustless Work). Not tied to a circle: the amount is fixed here, never taken from the browser.
     if (body.step.startsWith("es_")) {
-      if (!em || !escrowAvailable()) return NextResponse.json({ error: "Escrow is not enabled." }, { status: 400 });
+      if (!em || !FEATURES.escrow || !escrowAvailable()) return NextResponse.json({ error: "Escrow is not enabled." }, { status: 400 });
       const parties = { funder: kps[0], provider: clinicKeypair() };
       const ESCROW_USDC = 1;
       if (body.step === "es_deploy") {
