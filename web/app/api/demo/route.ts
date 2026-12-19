@@ -3,9 +3,12 @@
 import { Asset, Keypair, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { basicNodeSigner, type AssembledTransaction } from "@stellar/stellar-sdk/contract";
 import { NextResponse } from "next/server";
-import { EMERGENCY, FEATURES, NETWORK } from "@/lib/config";
+import { EMERGENCY, FEATURES, NETWORK, SITE_URL } from "@/lib/config";
+import { assertTestnet, clinicKeypair, demoKeypairs, escrowAvailable, safeMessage } from "@/lib/env";
+import { BUSY_MESSAGE, Guard, isRunEnd, isRunStart, parseStep, sameOrigin, UserError, type Step } from "@/lib/guard";
 import { Client } from "@/lib/contract/bindings";
 import { reflectorQuote, usdcStroops } from "@/lib/reflector";
+import * as escrow from "@/lib/trustless";
 
 export const maxDuration = 60;
 
@@ -49,22 +52,38 @@ function coverEveryWinner(tx: AssembledTransaction<unknown>, members: string[]) 
     .build();
 }
 
-const keys = () =>
-  (process.env.DEMO_SECRETS ?? "").split(",").map((k) => k.trim()).filter(Boolean).map((k) => Keypair.fromSecret(k));
-
-type Step = { em?: boolean } & (
-  | { step: "em_open"; id: number }
-  | { step: "em_vote"; id: number; who: number; yes: boolean }
-  | { step: "create"; mode?: "fixed" | "random" | "bidding"; local?: { code: "MXN" | "ARS" | "XAU"; amount: number } }
-  | { step: "join" | "pay" | "bid"; id: number; who: number; discount?: number; quote?: "MXN" | "ARS" | "XAU" }
-  | { step: "payout" | "summary"; id: number });
+const guard = new Guard();
+const clientIp = (req: Request) => (req.headers.get("x-forwarded-for")?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "unknown").trim().slice(0, 64);
+const fail = (error: string, status: number, headers?: Record<string, string>) => NextResponse.json({ error }, { status, headers });
 
 export async function POST(req: Request) {
-  const kps = keys();
-  if (kps.length < 4) return NextResponse.json({ error: "Demo wallets are not configured on this server." }, { status: 503 });
-  const body = (await req.json().catch(() => null)) as Step | null;
-  if (!body) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+  // 1. Only our own pages may call this (it signs testnet transactions and spends the escrow API quota).
+  if (!sameOrigin(req.headers.get("origin"), req.headers.get("host"), SITE_URL)) return fail("Forbidden.", 403);
+  if (Number(req.headers.get("content-length") ?? 0) > 2048) return fail("Bad request.", 413);
+  // 2. Validate the body into a clean Step; anything unknown is refused. Amounts, payees and wallets are never taken from the browser.
+  const body = parseStep(await req.json().catch(() => null));
+  if (!body) return fail("Bad request.", 400);
+  // 3. Abuse limits: per-IP rate, one run at a time, daily cap. Checked before any chain or escrow work.
+  const ip = clientIp(req);
+  const verdict = guard.check(ip, isRunStart(body));
+  if (!verdict.ok) return fail(BUSY_MESSAGE, 429, { "retry-after": String(verdict.retryAfterSec) });
+  try {
+    assertTestnet(NETWORK.passphrase); // refuse to sign anywhere but the testnet
+    const kps = demoKeypairs();
+    if (kps.length < 4) return fail("Demo wallets are not configured on this server.", 503);
+    const res = await handle(body, kps);
+    if (res.ok && isRunEnd(body)) guard.finish(ip);
+    return res;
+  } catch (e) {
+    // Generic to the browser: a contract error code is passed on (the page needs it), anything else is scrubbed and capped.
+    const msg = safeMessage(e);
+    console.error("demo route:", msg);
+    const shown = e instanceof UserError || msg.startsWith("Escrow service:") ? msg : msg.match(/Error\(Contract, #\d+\)/)?.[0];
+    return fail(shown ?? "The demo step failed. Please try again.", 502);
+  }
+}
 
+async function handle(body: Step, kps: Keypair[]): Promise<Response> {
   // Emergency runs use the separate v3 contract, and only while the feature is on.
   const em = body.em === true;
   if (em && !FEATURES.emergency) return NextResponse.json({ error: "Emergency payouts are not enabled." }, { status: 400 });
@@ -77,7 +96,25 @@ export async function POST(req: Request) {
       ...basicNodeSigner(kp, NETWORK.passphrase),
     });
 
-  try {
+  {
+    // Escrow add-on (Trustless Work). Not tied to a circle: the amount is fixed here, never taken from the browser.
+    if (body.step.startsWith("es_")) {
+      if (!em || !FEATURES.escrow || !escrowAvailable()) return NextResponse.json({ error: "Escrow is not enabled." }, { status: 400 });
+      const parties = { funder: kps[0], provider: clinicKeypair() };
+      const ESCROW_USDC = 1;
+      if (body.step === "es_deploy") {
+        const r = await escrow.deployEscrow(parties, ESCROW_USDC, "Clinic bill: surgery deposit", "Invoice from the clinic");
+        return NextResponse.json({ contractId: r.contractId, hash: r.hash, usdc: ESCROW_USDC });
+      }
+      const contractId = "contractId" in body ? body.contractId : "";
+      const r =
+        body.step === "es_fund" ? await escrow.fundEscrow(parties, contractId, ESCROW_USDC)
+        : body.step === "es_done" ? await escrow.markDone(parties, contractId, "Invoice 0001, surgery deposit")
+        : body.step === "es_approve" ? await escrow.approve(parties, contractId)
+        : await escrow.release(parties, contractId);
+      return NextResponse.json({ hash: r.hash });
+    }
+
     if (body.step === "create") {
       const c = as(kps[0]);
       // Local-currency sample: the server reads the Reflector price itself, so the client cannot choose the amount.
@@ -94,6 +131,7 @@ export async function POST(req: Request) {
     }
 
     // Every other step must target a circle shaped like the demo and belonging to the demo wallets.
+    if (!("id" in body)) return NextResponse.json({ error: "Bad request." }, { status: 400 });
     const { id } = body;
     const reader = as(kps[0]);
     const c = (await reader.get({ id })).result;
@@ -106,7 +144,7 @@ export async function POST(req: Request) {
       const locked = new Map<string, bigint>([...(c.locked as unknown as Iterable<[string, bigint]>)]); // a Map or an array of pairs
       const [r, reps] = await Promise.all([
         reader.round_info({ id, round: 0 }).then((x) => x.result).catch(() => {
-          throw new Error("This round has no result yet: the payout did not go through.");
+          throw new UserError("This round has no result yet: the payout did not go through.");
         }),
         Promise.all(addr.map((who) => reader.reputation({ who }).then((x) => x.result))),
       ]);
@@ -160,17 +198,17 @@ export async function POST(req: Request) {
     const sent = await tx.signAndSend();
     // A submitted transaction can still fail on-chain: never report it as done.
     const status = sent.getTransactionResponse?.status;
-    if (status && status !== "SUCCESS") throw new Error(`The transaction was rejected on-chain: ${sent.sendTransactionResponse?.hash}`);
+    if (status && status !== "SUCCESS") throw new UserError(`The transaction was rejected on-chain: ${sent.sendTransactionResponse?.hash}`);
     return NextResponse.json({ hash: sent.sendTransactionResponse?.hash, quote: q, usdc: q ? Number(c.amount) / Number(U) : null });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ error: (msg.match(/Error\(Contract, #\d+\)/)?.[0] ?? msg).slice(0, 200) }, { status: 502 });
   }
 }
 
 /** Public addresses of the demo members, so the page can show them and read their credit history. */
-export async function GET() {
-  const kps = keys();
+export async function GET(req: Request) {
+  // Public read, but it queries the RPC for every member, so it shares the per-IP request cap.
+  const v = guard.check(clientIp(req), false);
+  if (!v.ok) return fail(BUSY_MESSAGE, 429, { "retry-after": String(v.retryAfterSec) });
+  const kps = demoKeypairs();
   const members = kps.map((k) => k.publicKey());
   if (kps.length < 4) return NextResponse.json({ members });
   try {

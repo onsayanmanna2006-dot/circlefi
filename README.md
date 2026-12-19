@@ -64,11 +64,13 @@ A member can ask the circle to send the current pot (or part of it) early for an
 
 **Safety invariant.** After an emergency payout the circle stays fully covered even if the requester stops paying. At open time the request is refused (`NotCovered`) unless the amount plus the collateral the requester still has to top up fits inside the pot. At payout time the part of the pot not sent to the payee is added to the requester's locked collateral (returned at the end), and the payee amount shrinks if the requester's collateral was spent in the meantime. Two tests fail if either half is removed.
 
-Payment goes **directly from the contract to the payee**. A Trustless Work escrow (the payee releases against proof, such as an invoice) is **not built**: it needs a Trustless Work API key and was left on the Roadmap rather than faked. Behind the flag `NEXT_PUBLIC_FEATURES=emergency`; the demo uses a separate contract so the live one is untouched.
+Payment goes **directly from the contract to the payee**. The circle's pot is **not** paid through an escrow.
+
+**Trustless Work escrow (separate demo step, real but not wired to the pot).** `/demo` can also run a real [Trustless Work](https://trustlesswork.com) single-release escrow on testnet: deploy, fund, the clinic marks an invoice done, the approver approves, release to the clinic. Every step is a transaction on Stellar Expert. Two honest limits: (1) the escrow service only accepts standard testnet USDC (issuer `GBBD47…`), and rejected the circle's `tUSDC`, so the escrow is funded with that other test USDC from a demo wallet, **not** from the circle's pot; (2) the approver and the clinic are server-held demo accounts, so the approval is scripted. The API key stays on the server (`TRUSTLESS_WORK_API_KEY`, `DEMO_CLINIC_SECRET`, see `web/.env.example`). Fully tying the pot to an escrow needs the circle to run on that USDC. Flags: `NEXT_PUBLIC_FEATURES=emergency,escrow`; the demo uses a separate contract so the live one is untouched.
 
 ## Tools used
 
-Soroban (Rust contracts, 68 unit tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
+Soroban (Rust contracts, 103 unit tests, including negative authorization tests), Stellar testnet, USDC (test asset tUSDC through its Stellar Asset Contract), Freighter (wallet signing), Reflector (FX oracle, SEP-40), Next.js / Tailwind / Framer Motion. Passkey Kit, Trustless Work, Cavos and ZK are **not** used, so the "two or more ecosystem tools" bonus is **not claimed**: Reflector is the one ecosystem tool.
 
 ## Run it
 
@@ -119,11 +121,11 @@ Events: `created`, `joined`, `left`, `paid`, `defaulted`, `collateral_used`, `bi
 - **Simulated / not real money:** it is **testnet only**. tUSDC is a test asset with no value. The four `/demo` wallets are held by the server so a reviewer needs no wallet, and their credit history accumulates across demo runs (Diego's missed count keeps growing). The home page and `/circles` use demo data unless `NEXT_PUBLIC_MOCK=false`. Local-currency amounts are quotes; nothing is paid in pesos.
 - **Gold and peso amounts** are Reflector quotes turned into a fixed USDC amount at creation; nothing is paid in gold or pesos. The "clinic" in the emergency demo is a testnet account made for the demo.
 - **Emergency votes** are real transactions, but the four voters are the server-held demo wallets, so the vote is scripted, not independent people.
-- **Not built:** passkey sign-in, Trustless Work escrow, on-chain price validation, mainnet.
+- **Not built:** passkey sign-in, paying the circle's pot through an escrow (the escrow demo is a separate step funded with other test USDC), on-chain price validation, mainnet.
 
 ## Roadmap
 
-- Trustless Work escrow for emergency payouts: the payee is paid into an escrow that releases against an invoice or a milestone, instead of directly.
+- Pay the emergency pot itself through the Trustless Work escrow: run the circle on the USDC the escrow accepts (today it rejects `tUSDC`), so the contract funds the escrow and the payee is paid on release, instead of directly.
 - Emergency payout in the original deployment's UI for real wallets (today it is a contract and a scripted demo; there is no vote screen on the circle page yet).
 - On-chain price validation: check the Reflector price inside `contribute` (about 1% tolerance) and re-price rounds, which needs per-round amounts and a collateral buffer for price moves.
 - Store the denomination on-chain instead of in the share link.
